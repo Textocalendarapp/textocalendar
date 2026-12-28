@@ -7,6 +7,7 @@ const day = (d, m) => +d > 0 && +d < 32 && +m > 0 && +m < 13;
 
 export function dates(s, hand) {
   s = s.replace(/(^|\s)(\d\d)[1/](\d\d)[1/](20\d\d)(?=[01]\d:?[0-5]\d(?!\d))/g, (z, a, d, m, y) => day(d, m) ? `${a}${d}/${m}/${y} ` : z).replace(/(^|\s)(0?[1-9]|1[0-2])([0-5]\d)(?=\s?[ap]\.?\s?m)/gi, '$1$2:$3').replace(/(^|\s)(\d{1,2})\s?[1lI|/\\]\s?(\d{1,2})\s?[1lI|/\\]\s?(20\d\d)(?!\d)/g, (z, a, d, m, y) => day(d, m) ? `${a}${d}/${m}/${y}` : z);
+  if (hand) s = s.replace(/(^|\s)([0-2]?\d)\s?['’´`"*]\s?([0-5]\d)(?=\s|$|[ap])/gi, '$1$2:$3');
   if (hand) s = s.replace(/(^|\s)(\d\d)[1lI|\\](\d\d)(?![\d/:.,])/g, (z, a, d, m) => day(d, m) ? `${a}${d}/${m}` : z);
   // Con una hora ya escrita, dos números sueltos que forman día y mes son la fecha (la barra se leyó como guion, punto, espacio o nada)
   if (hand && !/\d\/\d{1,2}(?!\w)/.test(s) && /\d\s?[:.]\s?[0-5oO][\doO]|\d\s?[ap]\.?\s?m/i.test(s)) { let done = false; const num = x => x.replace(/o/gi, '0').replace(/z/gi, '2').replace(/[li]/gi, '1');
@@ -22,6 +23,6 @@ export function word(w, p, known, sure = 1) {
 }
 export function tidyLines(lines, {hand = false, extra = []} = {}) {
   const known = new Map(); for (const w of [...extra.filter(w => w.length > 4), ...WORDS]) { const k = flat(w); if (!known.has(k)) known.set(k, w.toLowerCase()); }
-  let l = lines.filter(x => x.sure > .5 && /[\p{L}\d]/u.test(x.text)); if (l.some(x => x.text.replace(/[^\p{L}\d]/gu, '').length > 3)) l = l.filter(x => x.text.replace(/[^\p{L}\d]/gu, '').length > 3);
+  let l = lines.filter(x => x.sure > .5 && /[\p{L}\d]/u.test(x.text)); if (!hand && l.some(x => x.text.replace(/[^\p{L}\d]/gu, '').length > 3)) l = l.filter(x => x.text.replace(/[^\p{L}\d]/gu, '').length > 3);
   return l.map(x => { let i = 0; const t = x.text.split(/([^\p{L}\d]+)/u).map(w => { const p = x.p.slice(i, i += w.length); return /\p{L}/u.test(w) ? word(w, p, known, x.sure) : w; }).join(''); return dates(t.replace(/^[«»•*·°]\s*(?=\p{L})/u, '- ').replace(/\s+/g, ' ').trim(), hand || x.sure < .97); });
 }

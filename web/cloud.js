@@ -4,7 +4,7 @@ import {initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, brow
 import {initializeFirestore, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache, connectFirestoreEmulator, collection, doc, onSnapshot, writeBatch, getDocsFromServer, serverTimestamp, waitForPendingWrites, terminate, clearIndexedDbPersistence} from 'firebase/firestore';
 
 import {makeProjects} from './projects.js';
-import {readPhoto, readInk, warmUp} from './foto.js';
+import {readPhoto, readInk, readPage, thin, warmUp} from './foto.js';
 
 const $ = id => document.getElementById(id);
 const cfg = window.FIREBASE_CONFIG || {}, KINDS = ['meta', 'tasks', 'pages'], MAX = 880000;
@@ -62,9 +62,11 @@ const pack = () => {
   const {tasks, pages, secs, contacts, dayStart, noLunch, phone, name, photo} = app.data;
   return {meta: {settings: JSON.stringify({secs, contacts, dayStart, noLunch: !!noLunch, phone, name, photo})}, tasks: Object.fromEntries(tasks.map(t => [t.id, JSON.stringify(t)])), pages: Object.fromEntries(pages.map(p => [p.id, JSON.stringify(p)]))};
 };
-function save() { if (!booted || leaving) return; clearTimeout(timer); timer = setTimeout(flush, 700); }
+// Nunca espera más de 5 segundos. Mientras se escribe a mano (slow) sube cada 8, porque cada trazo ya quedó en el aparato
+let since = 0;
+function save(slow) { if (!booted || leaving) return; if (slow === true) { if (!timer) timer = setTimeout(flush, 8000); return; } since ||= Date.now(); clearTimeout(timer); timer = setTimeout(flush, Math.max(0, Math.min(700, since + 5000 - Date.now()))); }
 function flush() {
-  clearTimeout(timer); timer = 0; if (!booted || leaving) return;
+  clearTimeout(timer); timer = since = 0; if (!booted || leaving) return;
   const now = pack(), ops = []; tooBig = false;
   for (const k of KINDS) {
     for (const id in now[k]) if (now[k][id] !== shadow[k][id]) { if (new Blob([now[k][id]]).size > MAX) { tooBig = true; continue; } ops.push([k, id, now[k][id]]); }
@@ -103,7 +105,7 @@ function listen() {
 const wipe = async () => { stops.forEach(f => f()); stops = []; try { await terminate(db); await clearIndexedDbPersistence(db); } catch (e) {} };
 async function out(force) {
   flush(); const ok = await Promise.race([waitForPendingWrites(db).then(() => true, () => false), new Promise(r => setTimeout(() => r(false), 4000))]);
-  if (!ok && !force) return false; leaving = true; await wipe(); await signOut(auth); location.reload(); return true;
+  if (!ok && !force) return false; leaving = true; app.forget(); await wipe(); await signOut(auth); location.reload(); return true;
 }
 async function erase(pass) {
   if (user.providerData.some(p => p.providerId === 'google.com')) await reauthenticateWithPopup(user, new GoogleAuthProvider());
@@ -119,7 +121,7 @@ const me = () => user ? {uid: user.uid, name: user.displayName || '', email: use
 async function newPass(old, p) { const no = badPass(p, user.email); if (no) throw new Error(no); await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, old)); await updatePassword(user, p); }
 const refresh = async () => { await user.reload(); await user.getIdToken(true); return user.emailVerified; };
 
-window.TC = {save, me, readPhoto, readInk, warmUp, projects: {view: () => projects ? projects.view() : [], title: () => projects && projects.title(), home: () => projects && projects.home(), pending: () => projects ? projects.pendingCount() : 0}, out: f => out(f), erase: plain(erase), newPass: plain(newPass), reset: plain(() => sendPasswordResetEmail(auth, user.email)), verify: plain(() => sendEmailVerification(user)), refresh: plain(refresh), named: n => updateProfile(user, {displayName: n}).catch(() => {}), attach(a) { app = a; begin(); }};
+window.TC = {save, me, readPhoto, readInk, readPage, thin, warmUp, projects: {view: () => projects ? projects.view() : [], title: () => projects && projects.title(), home: () => projects && projects.home(), pending: () => projects ? projects.pendingCount() : 0}, out: f => out(f), erase: plain(erase), newPass: plain(newPass), reset: plain(() => sendPasswordResetEmail(auth, user.email)), verify: plain(() => sendEmailVerification(user)), refresh: plain(refresh), named: n => updateProfile(user, {displayName: n}).catch(() => {}), attach(a) { app = a; begin(); }};
 function begin() {
   if (window.top !== window.self) { screen('wait'); $('l-wait').textContent = 'Abre Textocalendar en su propia pestaña para entrar.'; return; }
   if (!cfg.apiKey) { screen('wait'); $('l-wait').textContent = 'Falta conectar el proyecto de Firebase en config.js.'; return; }

@@ -48,6 +48,9 @@ function join(l) { // junta los pedazos de un mismo renglón
       const m = (e + f) / 2, q = (g + h) / 2; l = l.filter(x => x !== a && x !== b); l.push({cx: m * w.c - q * w.z, cy: m * w.z + q * w.c, W: f - e, H: h - g, c: w.c, z: w.z, all}); again = true; } }
   return l;
 }
+export async function readRows({ort, rec, letters}, imgs) { // cada imagen ya es un renglón de 96 px de alto
+  const out = []; for (const m of imgs) { const c = shrink(m, Math.max(8, Math.min(2400, Math.round(m.w * 48 / m.h))), 48), o = await rec.run({[rec.inputNames[0]]: tensor(ort, c, Math.max(320, Math.ceil(c.w / 80) * 80))}); out.push(decode(o[rec.outputNames[0]], letters)); } return out;
+}
 export async function readImage({ort, det, rec, letters}, img, side = 1280) {
   const k = Math.min(side / Math.max(img.w, img.h), Math.max(1, 736 / Math.min(img.w, img.h))), w = Math.max(32, Math.round(img.w * k / 32) * 32), h = Math.max(32, Math.round(img.h * k / 32) * 32);
   const out = await det.run({[det.inputNames[0]]: tensor(ort, shrink(img, w, h))}), map = out[det.outputNames[0]].data, sx = img.w / w, sy = img.h / h, r = [];
