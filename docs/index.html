@@ -2,7 +2,7 @@
 <html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Textocalendar</title>
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://apis.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://lh3.googleusercontent.com https://www.google.com/images/cleardot.gif; connect-src https://*.googleapis.com https://script.google.com https://script.googleusercontent.com; frame-src https://*.firebaseapp.com; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval' https://apis.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://lh3.googleusercontent.com https://www.google.com/images/cleardot.gif; connect-src 'self' https://*.googleapis.com https://script.google.com https://script.googleusercontent.com; frame-src https://*.firebaseapp.com; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'self'">
 <meta name="theme-color" content="#1c4fa0">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="description" content="Agenda, calendario y tareas en español. Escribe como hablas y se organiza sola.">
@@ -103,11 +103,8 @@ summary{cursor:pointer;padding:8px 0;min-height:44px;display:flex;align-items:ce
 #pad{position:fixed;inset:0;background:var(--bg);display:none;flex-direction:column;padding:calc(env(safe-area-inset-top,0px) + 6px) 8px calc(env(safe-area-inset-bottom,0px) + 8px);z-index:9;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 #pad .row{margin:3px 0}#pad .row button{padding:6px 10px}#pad h1{flex:1;font-size:28px}
 #c{flex:1;min-height:0;width:100%;background:#fff;touch-action:none;border:2px solid var(--line);border-radius:8px;object-fit:contain}
-#lee{flex:1;min-height:0;overflow:auto;-webkit-user-select:text;user-select:text}#lee[hidden]{display:none}#lee .note{margin:6px auto;max-width:900px;padding:10px 16px 14px}#lee textarea{font-size:32px;line-height:60px;padding:0;min-height:300px;max-height:none;width:100%;-webkit-user-select:text;user-select:text;background:repeating-linear-gradient(transparent 0 58px,#1c2b4a33 58px 60px);background-attachment:local}#lee .chip{font-size:18px}#lee>.row,#lee>p{max-width:900px;margin:10px auto!important}#lee .p{flex:1;min-height:52px}#pad .modo button{flex:1}
+#lee{flex:none;height:240px;display:flex;flex-direction:column;overflow:hidden;background:var(--note);color:var(--notefg);margin:8px -8px calc(-8px - env(safe-area-inset-bottom,0px));padding:10px 14px calc(env(safe-area-inset-bottom,0px) + 10px);box-shadow:0 -4px 14px #0002}#lee[hidden]{display:none}#lee>*{width:100%;flex:none;max-width:900px;margin-left:auto!important;margin-right:auto!important}.k-top{display:flex;gap:8px;align-items:flex-start}#k-title{flex:1;min-width:0;min-height:0;height:72px;max-height:none;resize:none;font-size:20px;line-height:28px;padding:7px 10px;-webkit-user-select:text;user-select:text}#k-hint{margin:6px 0}#lee #k-chips{flex:1;min-height:0;overflow:auto}#k-hint[hidden]{display:none}#lee .chips{color:inherit;margin:4px 0}#lee .row{margin:8px 0 0;align-items:center}#lee #k-day:empty{display:none}#lee .p{flex:1;min-height:46px}#lee select{max-width:150px}@media(max-width:500px){#lee .row{gap:6px;flex-wrap:nowrap}#lee .row button,#lee select{padding:8px 9px;font-size:15px}#lee select{max-width:104px}#k-day span{display:none}}#lee #k-day [aria-pressed=true]{background:var(--acc);color:#fff}
 #pad .sw{width:32px;min-height:32px;height:32px;padding:0!important;border:0;border-radius:50%;margin:6px 2px}
-#sheet{position:absolute;inset:auto 0 0 0;background:var(--note);color:var(--notefg);padding:20px 20px calc(env(safe-area-inset-bottom,0px) + 20px);box-shadow:0 -6px 20px #0003;max-height:80%;overflow:auto}#sheet h2{margin:0}#sheet>*{max-width:640px;margin-left:auto;margin-right:auto}#sheet .chips{color:inherit}#sheet small{color:inherit}#sheet .row{margin-top:12px}#sheet .p{flex:1}#sheet input,#sheet select{user-select:text;-webkit-user-select:text}
-#sheet>.row{margin:12px auto 0}#lee>details{max-width:900px;margin:0 auto}
-#sheet [aria-pressed=true]{background:var(--acc);color:#fff}
 #wheel{position:absolute;top:110px;left:8px;background:var(--card);border:2px solid var(--edge);border-radius:12px;padding:12px;z-index:2}
 #disc{width:220px;height:220px;border-radius:50%;touch-action:none;background:radial-gradient(closest-side,#fff,transparent),conic-gradient(from 90deg,red,#ff0,#0f0,#0ff,#00f,#f0f,red)}
 #login{min-height:100vh;min-height:100dvh;background:linear-gradient(var(--grid) 1px,transparent 1px) 0 0/22px 22px,linear-gradient(90deg,var(--grid) 1px,transparent 1px) 0 0/22px 22px,var(--bg);display:grid;place-items:center;padding:24px 16px}
@@ -148,6 +145,6 @@ summary{cursor:pointer;padding:8px 0;min-height:44px;display:flex;align-items:ce
 <div class="row"><button type="button" id="l-swap">Crear una cuenta</button><button type="button" id="l-forgot" class="l-link">Olvidé mi contraseña</button></div>
 </form></div></div>
 <div id="app" hidden><nav id="nav" aria-label="Secciones"></nav><main><div id="bar"></div><p id="warn" class="card" hidden></p><div id="view"></div></main></div>
-<div id="pad" role="dialog" aria-label="Escribir a mano"><div id="tools"></div><canvas id="c"></canvas><div id="lee" hidden></div><div id="sheet" hidden></div></div>
+<div id="pad" role="dialog" aria-label="Escribir a mano"><div id="tools"></div><canvas id="c"></canvas><div id="lee" hidden></div></div>
 <div id="toast" role="status"></div>
 <script src="config.js"></script><script src="cloud.js"></script><script src="app.js"></script></body></html>

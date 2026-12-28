@@ -4,7 +4,7 @@ import {initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, brow
 import {initializeFirestore, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache, connectFirestoreEmulator, collection, doc, onSnapshot, writeBatch, getDocsFromServer, serverTimestamp, waitForPendingWrites, terminate, clearIndexedDbPersistence} from 'firebase/firestore';
 
 import {makeProjects} from './projects.js';
-import {readPhoto} from './foto.js';
+import {readPhoto, readInk, warmUp} from './foto.js';
 
 const $ = id => document.getElementById(id);
 const cfg = window.FIREBASE_CONFIG || {}, KINDS = ['meta', 'tasks', 'pages'], MAX = 880000;
@@ -119,7 +119,7 @@ const me = () => user ? {uid: user.uid, name: user.displayName || '', email: use
 async function newPass(old, p) { const no = badPass(p, user.email); if (no) throw new Error(no); await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, old)); await updatePassword(user, p); }
 const refresh = async () => { await user.reload(); await user.getIdToken(true); return user.emailVerified; };
 
-window.TC = {save, me, readPhoto, projects: {view: () => projects ? projects.view() : [], title: () => projects && projects.title(), home: () => projects && projects.home(), pending: () => projects ? projects.pendingCount() : 0}, out: f => out(f), erase: plain(erase), newPass: plain(newPass), reset: plain(() => sendPasswordResetEmail(auth, user.email)), verify: plain(() => sendEmailVerification(user)), refresh: plain(refresh), named: n => updateProfile(user, {displayName: n}).catch(() => {}), attach(a) { app = a; begin(); }};
+window.TC = {save, me, readPhoto, readInk, warmUp, projects: {view: () => projects ? projects.view() : [], title: () => projects && projects.title(), home: () => projects && projects.home(), pending: () => projects ? projects.pendingCount() : 0}, out: f => out(f), erase: plain(erase), newPass: plain(newPass), reset: plain(() => sendPasswordResetEmail(auth, user.email)), verify: plain(() => sendEmailVerification(user)), refresh: plain(refresh), named: n => updateProfile(user, {displayName: n}).catch(() => {}), attach(a) { app = a; begin(); }};
 function begin() {
   if (window.top !== window.self) { screen('wait'); $('l-wait').textContent = 'Abre Textocalendar en su propia pestaña para entrar.'; return; }
   if (!cfg.apiKey) { screen('wait'); $('l-wait').textContent = 'Falta conectar el proyecto de Firebase en config.js.'; return; }
