@@ -85,8 +85,9 @@ summary{cursor:pointer;padding:8px 0;min-height:44px;display:flex;align-items:ce
 .cal>b{text-align:center;font-size:14px;color:var(--soft)}.cal>span{visibility:hidden}
 .cal>button{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:3px;min-height:86px;padding:4px 5px;border:1.5px solid var(--line);border-radius:6px;text-align:left;font:20px/1.1 var(--hand);overflow:hidden}
 .cal i{display:block;font:700 13px/1.35 'Nunito Sans',sans-serif;border-left:4px solid var(--c);padding-left:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cal small{font:700 12px/1.2 'Nunito Sans',sans-serif;color:inherit;white-space:nowrap}
 .cal .today{background:var(--hl);color:#1c2b4a}.cal>[aria-pressed=true]{background:var(--card);color:var(--fg);border:2.5px solid var(--edge)}.cal>.today[aria-pressed=true]{background:var(--hl);color:#1c2b4a}
-@media(max-width:760px){.cal>button{min-height:58px;padding:3px 4px}.cal i{border:0;padding:0;height:4px;border-radius:4px;background:var(--c);font-size:0}#view>.cal{margin-left:calc(var(--m) + 4px);margin-right:8px;gap:3px}}
+@media(max-width:760px){.cal>button{min-height:58px;padding:3px 4px}.cal i{border:0;padding:0;height:4px;border-radius:4px;background:var(--c);font-size:0}.cal small span{display:none}#view>.cal{margin-left:calc(var(--m) + 4px);margin-right:8px;gap:3px}}
 .big{width:100%;justify-content:flex-start;margin-top:6px;margin-bottom:6px;padding:14px;gap:14px}.big>div{text-align:left}.big div>span{display:block;font-weight:600;font-size:14px;color:var(--soft)}
 #view>.big{width:auto}
 #view>.li{margin-left:calc((var(--m) - 44px)/2);max-width:calc(760px + var(--m)/2 + 34px)}

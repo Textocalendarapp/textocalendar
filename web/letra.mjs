@@ -8,6 +8,9 @@ const day = (d, m) => +d > 0 && +d < 32 && +m > 0 && +m < 13;
 export function dates(s, hand) {
   s = s.replace(/(^|\s)(\d\d)[1/](\d\d)[1/](20\d\d)(?=[01]\d:?[0-5]\d(?!\d))/g, (z, a, d, m, y) => day(d, m) ? `${a}${d}/${m}/${y} ` : z).replace(/(^|\s)(0?[1-9]|1[0-2])([0-5]\d)(?=\s?[ap]\.?\s?m)/gi, '$1$2:$3').replace(/(^|\s)(\d{1,2})\s?[1lI|/\\]\s?(\d{1,2})\s?[1lI|/\\]\s?(20\d\d)(?!\d)/g, (z, a, d, m, y) => day(d, m) ? `${a}${d}/${m}/${y}` : z);
   if (hand) s = s.replace(/(^|\s)(\d\d)[1lI|\\](\d\d)(?![\d/:.,])/g, (z, a, d, m) => day(d, m) ? `${a}${d}/${m}` : z);
+  // Con una hora ya escrita, dos números sueltos que forman día y mes son la fecha (la barra se leyó como guion, punto, espacio o nada)
+  if (hand && !/\d\/\d{1,2}(?!\w)/.test(s) && /\d\s?[:.]\s?[0-5oO][\doO]|\d\s?[ap]\.?\s?m/i.test(s)) { let done = false; const num = x => x.replace(/o/gi, '0').replace(/z/gi, '2').replace(/[li]/gi, '1');
+    s = s.replace(/(^|[\s,])([0-3oO][\doO])(\s?[-./]\s?|\s?)([01oOlI][\doOzZlI])(?=[\s,]|$)(?!\s?[ap]\.?\s?m)/g, (z, a, d, b, m) => { const D = num(d), M = num(m); if (done || !day(D, M) || (b.includes('.') && +D < 13)) return z; done = true; return `${a}${D}/${M}`; }); }
   if (hand && !/\d\/\d/.test(s)) s = s.replace(/(^|\s)([1-9])[1lI|\\](0[1-9]|1[0-2])(?![\d/:.,])/g, (z, a, d, m) => `${a}${d}/${m}`);
   return s.replace(/(^|\s)([0-2]?[\doO])\s?[:;.]\s?([0-5oO][\doO])(?=\s|$|[ap])/gi, (z, a, h, m) => a + (h + ':' + m).replace(/o/gi, '0'))
     .replace(/(\d)\s*([ap])\s?[.,]?\s?(?:m|n|h|rn|nn|in|im|hn)\b/gi, (z, d, x) => d + ' ' + x + (x < 'a' ? 'M' : 'm'));
