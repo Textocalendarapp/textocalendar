@@ -111,7 +111,7 @@ export function makeProjects({db, me, token, mailUrl, app}) {
     const id = 'n-' + g, raw = val(id); if (!raw) return say('Escribe la tarea.'); const x = app.read(raw) || {title: raw, notes: '', people: []}, p = D.projects.get(S.pid), who = (x.people || []).map(q => q.n), plain = v => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
     // Si nombra a alguien del proyecto, queda como responsable
     const w = who.length ? p.viewers.find(u => p.people[u] && [p.people[u].n, p.people[u].n.split(' ')[0], p.people[u].e].some(v => plain(v) === plain(who[0]))) || '' : '', d = x.end || x.start || '';
-    const n = [x.start && x.start !== d && 'Inicio: ' + human(x.start), x.rem && 'Hora: ' + x.rem.slice(11), +x.dur > 0 && 'Duración: ' + app.span(x.dur), who.length > (w ? 1 : 0) && 'Responsables: ' + who.join(', '), x.notes].filter(Boolean).join('\n').slice(0, 3000);
+    const n = [x.start && x.start !== d && 'Inicio: ' + human(x.start), x.rem && 'Hora: ' + x.rem.slice(11) + (app.endHour(x) ? ' – ' + app.endHour(x) : ''), !x.rem && +x.dur > 0 && 'Duración: ' + app.span(x.dur), who.length > (w ? 1 : 0) && 'Responsables: ' + who.join(', '), x.notes].filter(Boolean).join('\n').slice(0, 3000);
     clear(id); setDoc(doc(col('orgs', S.org, 'projects', S.pid, 'items')), {t: x.title.slice(0, 200), g, s: 0, w, d, n, o: Date.now(), by: uid, at: serverTimestamp()}).catch(oops); app.log(raw + '  (' + full(p) + ')'); render(); if (d) say('Agregada para ' + human(d) + '.');
   }
 
