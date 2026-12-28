@@ -107,7 +107,13 @@ export function makeProjects({db, me, token, mailUrl, app}) {
   }
   async function leaveAll() { let s; try { s = await getDocs(query(col('orgs'), where('members', 'array-contains', uid))); } catch (e) { if (e.code === 'permission-denied') return; throw e; } const l = s.docs.map(d => [d.id, d.data()]), stuck = l.find(([, O]) => O.leaders.length === 1 && O.leaders[0] === uid && O.members.length > 1); if (stuck) throw new Error('Eres la única persona que lidera «' + stuck[1].name + '». Invita a otra líder o borra la organización primero.'); for (const [o, O] of l) await leaveOrg(o, O); if (me().verified) for (const i of (await getDocs(query(col('invites'), where('email', '==', me().email.toLowerCase())))).docs) await deleteDoc(i.ref); }
   const setItem = (it, x) => updateDoc(ref('orgs', S.org, 'projects', S.pid, 'items', it.id), {...x, at: serverTimestamp()}).catch(oops);
-  function addItem(g) { const id = 'n-' + g, t = val(id); if (!t) return say('Escribe la tarea.'); clear(id); const b = {t: t.slice(0, 200), g, s: 0, w: '', d: '', n: '', o: Date.now(), by: uid, at: serverTimestamp()}; setDoc(doc(col('orgs', S.org, 'projects', S.pid, 'items')), b).catch(oops); render(); }
+  function addItem(g) {
+    const id = 'n-' + g, raw = val(id); if (!raw) return say('Escribe la tarea.'); const x = app.read(raw) || {title: raw, notes: '', people: []}, p = D.projects.get(S.pid), who = (x.people || []).map(q => q.n), plain = v => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    // Si nombra a alguien del proyecto, queda como responsable
+    const w = who.length ? p.viewers.find(u => p.people[u] && [p.people[u].n, p.people[u].n.split(' ')[0], p.people[u].e].some(v => plain(v) === plain(who[0]))) || '' : '', d = x.end || x.start || '';
+    const n = [x.start && x.start !== d && 'Inicio: ' + human(x.start), x.rem && 'Hora: ' + x.rem.slice(11), +x.dur > 0 && 'Duración: ' + app.span(x.dur), who.length > (w ? 1 : 0) && 'Responsables: ' + who.join(', '), x.notes].filter(Boolean).join('\n').slice(0, 3000);
+    clear(id); setDoc(doc(col('orgs', S.org, 'projects', S.pid, 'items')), {t: x.title.slice(0, 200), g, s: 0, w, d, n, o: Date.now(), by: uid, at: serverTimestamp()}).catch(oops); app.log(raw + '  (' + full(p) + ')'); render(); if (d) say('Agregada para ' + human(d) + '.');
+  }
 
   /* ---------- piezas de pantalla ---------- */
   const color = i => PAL[(+i || 0) % PAL.length], hue = u => PAL[[...u].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7) % PAL.length];
