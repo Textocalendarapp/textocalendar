@@ -1,9 +1,19 @@
 rules_version = '2';
-// Cada persona solo puede leer y escribir lo que cuelga de su propio identificador.
 service cloud.firestore {
-  match /databases/{database}/documents {
+  match /databases/{db}/documents {
+    function signed() { return request.auth != null; }
+    function me() { return request.auth.uid; }
+    function mail() { return request.auth.token.email.lower(); }
+    function verified() { return signed() && request.auth.token.email_verified == true; }
+    function label(s) { return s is string && s.size() > 0 && s.size() <= 80; }
+    // Solo cambia lo mío dentro de un mapa
+    function onlyMine(a, b) { return a.diff(b).affectedKeys().hasOnly([me()]); }
+    function plusMe(a, b) { return a.toSet() == b.toSet().union([me()].toSet()); }
+    function minusMe(a, b) { return a == b.removeAll([me()]); }
+
+    // ---------- Agenda personal: cada quien solo lee y escribe la suya ----------
     match /users/{uid}/{kind}/{id} {
-      function own() { return request.auth != null && request.auth.uid == uid; }
+      function own() { return signed() && me() == uid; }
       function valid() {
         let d = request.resource.data;
         return kind in ['tasks', 'pages', 'meta']
@@ -13,6 +23,117 @@ service cloud.firestore {
       }
       allow read, delete: if own();
       allow create, update: if own() && valid();
+    }
+
+    // ---------- Organización / comité o área / proyecto ----------
+    function org(o) { return get(/databases/$(db)/documents/orgs/$(o)).data; }
+    function team(o, t) { return get(/databases/$(db)/documents/orgs/$(o)/teams/$(t)).data; }
+    function project(o, p) { return get(/databases/$(db)/documents/orgs/$(o)/projects/$(p)).data; }
+    function lead(o) { return signed() && me() in org(o).leaders; }
+    // Quienes administran los comités de un proyecto (máximo 4 comités)
+    function b(d, i) { return d.teams.size() > i ? d.boss[d.teams[i]].toSet() : [].toSet(); }
+    function bosses(d) { return b(d, 0).union(b(d, 1)).union(b(d, 2)).union(b(d, 3)); }
+    function manages(o, d) { return signed() && (me() in d.admins || me() in bosses(d) || lead(o)); }
+    function invited(o, kind, id, code) {
+      let i = get(/databases/$(db)/documents/invites/$(code)).data;
+      return verified() && i.org == o && i.kind == kind && i.id == id && i.email == mail() && i.exp > request.time;
+    }
+    function used(a, b, code) { return a.diff(b).affectedKeys().hasOnly([code]) && !(code in a); }
+
+    match /orgs/{o} {
+      function shape(d) {
+        return d.keys().hasOnly(['name', 'kind', 'leaders', 'members', 'who', 'via']) && label(d.name) && d.kind in ['comite', 'area']
+          && d.leaders.size() > 0 && d.leaders.size() <= 30 && d.members.size() <= 1000 && d.members.hasAll(d.leaders);
+      }
+      function changes(l) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(l); }
+      function joins() {
+        let n = request.resource.data; let a = resource.data; let i = get(/databases/$(db)/documents/invites/$(n.via)).data;
+        return changes(['members', 'leaders', 'who', 'via']) && shape(n) && invited(o, i.kind, i.id, n.via) && plusMe(n.members, a.members)
+          && (i.kind == 'lead' ? plusMe(n.leaders, a.leaders) && onlyMine(n.who, a.who) : n.leaders == a.leaders && n.who == a.who);
+      }
+      function leaves() {
+        let n = request.resource.data; let a = resource.data;
+        return changes(['members', 'leaders', 'who']) && shape(n) && minusMe(n.members, a.members) && minusMe(n.leaders, a.leaders) && onlyMine(n.who, a.who);
+      }
+      allow read: if signed() && me() in resource.data.members;
+      allow create: if verified() && shape(request.resource.data) && request.resource.data.leaders == [me()] && request.resource.data.members == [me()];
+      allow update: if signed() && ((me() in resource.data.leaders && shape(request.resource.data)) || joins() || leaves());
+      allow delete: if signed() && me() in resource.data.leaders;
+
+      // Invitaciones a liderar que siguen pendientes: solo las ven las líderes
+      match /priv/{x} { allow read, write: if lead(o); }
+
+      match /teams/{t} {
+        function shape(d) { return d.keys().hasOnly(['name', 'c', 'admins', 'people', 'projs', 'pend', 'via']) && label(d.name) && d.admins.size() <= 30 && d.projs.size() <= 500; }
+        function joins() {
+          let n = request.resource.data; let a = resource.data;
+          return n.diff(a).affectedKeys().hasOnly(['admins', 'people', 'pend', 'via']) && shape(n) && invited(o, 'team', t, n.via)
+            && plusMe(n.admins, a.admins) && onlyMine(n.people, a.people) && used(n.pend, a.pend, n.via);
+        }
+        allow read: if signed() && (me() in resource.data.admins || lead(o));
+        allow create: if lead(o) && shape(request.resource.data);
+        allow update: if signed() && (((me() in resource.data.admins || lead(o)) && shape(request.resource.data)) || joins());
+        allow delete: if lead(o);
+      }
+
+      match /projects/{p} {
+        function shape(d) {
+          return d.keys().hasOnly(['name', 'c', 'teams', 'tn', 'boss', 'admins', 'collab', 'viewers', 'people', 'groups', 'pend', 'via']) && label(d.name)
+            && d.teams.size() <= 4 && d.boss.keys().toSet() == d.teams.toSet() && d.admins.size() <= 50 && d.collab.size() <= 200 && d.groups.size() <= 40
+            && d.viewers.toSet() == bosses(d).union(d.admins.toSet()).union(d.collab.toSet());
+        }
+        // Un comité entra a un proyecto con sus administradoras exactas, y solo lo suma quien lo administra o una líder
+        function fresh(d, i) { return d.teams.size() <= i || (d.boss[d.teams[i]].toSet() == team(o, d.teams[i]).admins.toSet() && (me() in team(o, d.teams[i]).admins || lead(o))); }
+        function kept(d, a, i) {
+          return d.teams.size() <= i || (d.teams[i] in a.teams && d.boss[d.teams[i]] == a.boss[d.teams[i]])
+            || (d.boss[d.teams[i]].toSet() == team(o, d.teams[i]).admins.toSet() && (d.teams[i] in a.teams || me() in team(o, d.teams[i]).admins || lead(o)));
+        }
+        function gone(d, a, i) { return a.teams.size() <= i || a.teams[i] in d.teams || me() in a.boss[a.teams[i]] || lead(o); }
+        function links(d, a) { return (d.teams == a.teams && d.boss == a.boss) || (kept(d, a, 0) && kept(d, a, 1) && kept(d, a, 2) && kept(d, a, 3) && gone(d, a, 0) && gone(d, a, 1) && gone(d, a, 2) && gone(d, a, 3)); }
+        // Quien acaba de entrar a administrar un comité se suma a los proyectos de ese comité
+        function heals(d, a) { return d.diff(a).affectedKeys().hasOnly(['boss', 'viewers', 'people']) && onlyMine(d.people, a.people) && shape(d) && me() in bosses(d) && links(d, a); }
+        function joins(d, a) {
+          let i = get(/databases/$(db)/documents/invites/$(d.via)).data;
+          return d.diff(a).affectedKeys().hasOnly(['admins', 'collab', 'viewers', 'people', 'pend', 'via']) && invited(o, 'proj', p, d.via) && shape(d)
+            && onlyMine(d.people, a.people) && used(d.pend, a.pend, d.via)
+            && (i.role == 'admin' ? plusMe(d.admins, a.admins) && d.collab.toSet() == a.collab.toSet().difference([me()].toSet()) : plusMe(d.collab, a.collab) && d.admins == a.admins);
+        }
+        function leaves(d, a) { return d.diff(a).affectedKeys().hasOnly(['admins', 'collab', 'viewers', 'people']) && minusMe(d.admins, a.admins) && minusMe(d.collab, a.collab) && onlyMine(d.people, a.people) && shape(d); }
+
+        allow read: if signed() && (me() in resource.data.viewers || lead(o));
+        allow create: if signed() && shape(request.resource.data) && (request.resource.data.teams.size() > 0 || lead(o))
+          && fresh(request.resource.data, 0) && fresh(request.resource.data, 1) && fresh(request.resource.data, 2) && fresh(request.resource.data, 3);
+        allow update: if signed() && ((manages(o, resource.data) && shape(request.resource.data) && links(request.resource.data, resource.data))
+          || heals(request.resource.data, resource.data) || leaves(request.resource.data, resource.data) || joins(request.resource.data, resource.data));
+        allow delete: if manages(o, resource.data);
+
+        match /items/{i} {
+          function sees() { return signed() && (me() in project(o, p).viewers || lead(o)); }
+          function valid(d) {
+            return d.keys().hasOnly(['t', 'g', 's', 'w', 'd', 'n', 'o', 'by', 'at']) && d.t is string && d.t.size() > 0 && d.t.size() <= 200 && d.s in [0, 1, 2, 3]
+              && d.w is string && d.d is string && d.d.size() <= 10 && d.n is string && d.n.size() <= 3000 && d.g is string && d.o is number && d.at == request.time;
+          }
+          allow read: if sees();
+          allow create: if sees() && valid(request.resource.data) && request.resource.data.by == me();
+          allow update: if sees() && valid(request.resource.data) && request.resource.data.by == resource.data.by;
+          allow delete: if sees() && (resource.data.by == me() || manages(o, project(o, p)));
+        }
+      }
+    }
+
+    // ---------- Invitaciones: sirven una vez, para un solo correo y por pocos días ----------
+    match /invites/{code} {
+      function may(d) {
+        return d.kind == 'lead' ? lead(d.org) : d.kind == 'team' ? (me() in team(d.org, d.id).admins || lead(d.org)) : d.kind == 'proj' && manages(d.org, project(d.org, d.id));
+      }
+      function valid(d) {
+        return d.keys().hasOnly(['org', 'kind', 'id', 'role', 'email', 'on', 'orgn', 'by', 'byn', 'exp']) && d.role in ['admin', 'collab'] && label(d.on) && label(d.orgn) && label(d.byn)
+          && d.email is string && d.email == d.email.lower() && d.email.matches('[^@ ]+@[^@ ]+[.][^@ ]+') && d.email.size() < 200
+          && d.by == me() && d.exp > request.time && d.exp < request.time + duration.value(8, 'd');
+      }
+      allow get, list: if signed() && (resource.data.by == me() || (verified() && resource.data.email == mail()));
+      allow create: if verified() && code.size() >= 20 && valid(request.resource.data) && may(request.resource.data);
+      allow delete: if signed() && (resource.data.by == me() || (verified() && resource.data.email == mail()) || may(resource.data));
     }
     // Todo lo demás queda cerrado.
   }

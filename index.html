@@ -34,6 +34,7 @@ textarea{width:100%;resize:vertical;line-height:1.5}
 #app{display:grid;grid-template-columns:230px minmax(0,1fr);min-height:100vh;min-height:100dvh}
 nav{background:var(--nav);color:#fff;padding:16px 12px;display:flex;flex-direction:column;gap:3px;position:sticky;top:0;height:100vh;height:100dvh;overflow-y:auto}
 nav button{background:none;border:0;color:#d5e4f8;flex:none;justify-content:flex-start;text-align:left}
+nav button.new{position:relative}nav .new::after{content:'';position:absolute;top:6px;left:calc(50% + 10px);width:11px;height:11px;border-radius:50%;background:#ff6f8f;border:2px solid var(--nav)}
 nav button[aria-current=page],nav button[aria-pressed=true]{background:#ffffff1f;color:#fff}nav [aria-current=page] .ico{color:var(--hl)}
 nav svg:not(.ico){display:block;margin:0 auto}nav b{font:400 25px/1.2 var(--hand);text-align:center;margin-bottom:10px}nav hr{width:100%;border:0;border-top:1.5px solid #ffffff40;margin:8px 0}
 main{--m:84px;padding:26px 0 60px;background:linear-gradient(90deg,transparent calc(var(--m) - 2px),var(--mg) calc(var(--m) - 2px),var(--mg) var(--m),transparent var(--m)),linear-gradient(var(--grid) 1px,transparent 1px) 0 0/22px 22px,linear-gradient(90deg,var(--grid) 1px,transparent 1px) 0 0/22px 22px,var(--bg)}
@@ -501,7 +502,7 @@ const svg=s=>{const d=el('div',{innerHTML:s});d.firstChild.setAttribute('aria-hi
 function render(){
  if(!data.secs.includes(ui.sec))ui.sec=data.secs[0];if(!VIEWS[ui.tab])ui.tab='Inicio';
  const f=document.activeElement,fid=f&&f.id&&f.closest('#view')?f.id:'',s=fid&&/text|search|textarea/.test(f.type)?[f.selectionStart,f.selectionEnd]:null;
- const nb=(n,i,t)=>{const b=el('button',{type:'button',onclick:()=>{if(n==='Proyectos')CLOUD.projects.home();go(n)}},i,el('span',{textContent:t||n}));if(n===ui.tab)b.setAttribute('aria-current','page');return b},me1=nb('Perfil','👤');if(!TOP.includes(ui.tab)&&(ui.tab in SET||ui.tab in ACCOUNT||/Marcador|Contactos/.test(ui.tab)))me1.setAttribute('aria-current','page');if(TABS.length>4)me1.classList.add('side');
+ const nb=(n,i,t)=>{const b=el('button',{type:'button',onclick:()=>{if(n==='Proyectos')CLOUD.projects.home();go(n)}},i,el('span',{textContent:t||n}));if(n===ui.tab)b.setAttribute('aria-current','page');if(n==='Proyectos'&&CLOUD.projects.pending())b.classList.add('new');return b},me1=nb('Perfil','👤');if(!TOP.includes(ui.tab)&&(ui.tab in SET||ui.tab in ACCOUNT||/Marcador|Contactos/.test(ui.tab)))me1.setAttribute('aria-current','page');if(TABS.length>4)me1.classList.add('side');
  $('nav').replaceChildren(el('div',{className:'side',innerHTML:LOGO}),el('b',{className:'side',textContent:'Textocalendar'}),...TABS.map(([n,i,t])=>nb(n,i,t)),me1,el('hr',{className:'side'}),...data.secs.map(x=>{const b=el('button',{type:'button',className:'side',onclick:()=>{ui.sec=x;ui.all=false;go('Tareas')}},dot(secCol(x)),x);if(ui.tab==='Tareas'&&!ui.all&&ui.sec===x)b.setAttribute('aria-pressed',true);return b}));
  const deep=ui.tab==='Proyectos'&&CLOUD.projects.title(),[a1,a2]=deep||title(),up=deep?deep[2]:!TOP.includes(ui.tab)||ui.tab==='Perfil'?back:null;
  $('bar').replaceChildren(...[up&&btn('◀️',up,'i',{label:'Regresar'}),el('h1',{},a1,a2&&el('small',{textContent:a2})),!up&&avatar()].filter(Boolean));
@@ -522,7 +523,7 @@ window.claude?.hot?.snapshot(()=>({ui}));
 const start=d=>{if(d&&d.ui)ui={...ui,...d.ui};render();pixel()};
 if(CLOUD){downloads={save:async({filename,data})=>{const a=el('a',{href:URL.createObjectURL(new Blob([data])),download:filename});a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}};
  const swap=(o,n)=>{for(const k in o)if(!(k in n))delete o[k];Object.assign(o,n)};
- CLOUD.attach({ui:{el,btn,twice,field,pick,lab,dot,svg,link,DOG,PAL,letters,human,isDay,today,mailOk,copyText,go,render,get state(){return ui}},who,get data(){return data},say,ready:start,quiet(){say('');calm()},warn(t){if(warn===t)return;warn=t;$('warn').hidden=!t;$('warn').textContent=t},
+ CLOUD.attach({ui:{el,btn,twice,field,pick,lab,dot,svg,link,DOG,PAL,letters,human,isDay,today,mailOk,copyText,go,render,get state(){return ui}},who,setName(n){data.name=n.slice(0,60);save();CLOUD.named(data.name)},get data(){return data},say,ready:start,quiet(){say('');calm()},warn(t){if(warn===t)return;warn=t;$('warn').hidden=!t;$('warn').textContent=t},
   put(kind,id,o){if(kind==='meta'){const n=normalize({...o,tasks:[],pages:[]});for(const k of['secs','contacts','dayStart','noLunch','phone','name','photo'])data[k]=n[k];return}
    if(kind==='pages'){if(page&&page.id===id)return;const n=normalize({pages:[{...o,id}]}).pages[0],i=data.pages.findIndex(x=>x.id===id);if(!n)return;if(i>=0)swap(data.pages[i],n);else data.pages.push(n);data.pages.sort((a,b)=>b.ts-a.ts);return data.pages.find(x=>x.id===id)}
    const n=normalize({tasks:[{...o,id}],secs:data.secs.slice()}).tasks[0],t=byId(id);if(!data.secs.includes(n.sec))data.secs.push(n.sec);if(t)swap(t,n);else data.tasks.push(n);return byId(id)},

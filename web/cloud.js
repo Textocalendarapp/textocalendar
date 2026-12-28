@@ -3,9 +3,11 @@ import {initializeApp} from 'firebase/app';
 import {initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, browserSessionPersistence, browserPopupRedirectResolver, connectAuthEmulator, onAuthStateChanged, GoogleAuthProvider, EmailAuthProvider, signInWithPopup, reauthenticateWithPopup, reauthenticateWithCredential, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendEmailVerification, sendPasswordResetEmail, setPersistence, signOut, deleteUser, updatePassword, updateProfile} from 'firebase/auth';
 import {initializeFirestore, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache, connectFirestoreEmulator, collection, doc, onSnapshot, writeBatch, getDocsFromServer, serverTimestamp, waitForPendingWrites, terminate, clearIndexedDbPersistence} from 'firebase/firestore';
 
+import {makeProjects} from './projects.js';
+
 const $ = id => document.getElementById(id);
 const cfg = window.FIREBASE_CONFIG || {}, KINDS = ['meta', 'tasks', 'pages'], MAX = 880000;
-let auth, db, user = null, app = null, booted = false, timer = 0, stops = [], leaving = false, tooBig = false;
+let projects = null, code = new URLSearchParams(location.search).get('i') || '', auth, db, user = null, app = null, booted = false, timer = 0, stops = [], leaving = false, tooBig = false;
 const shadow = {meta: {}, tasks: {}, pages: {}}; // cómo estaba cada cosa la última vez que coincidió con la nube
 const raw = {meta: {}, tasks: {}, pages: {}};    // el texto exacto que hay en la nube
 
@@ -91,6 +93,7 @@ function listen() {
   const boot = () => {
     if (booted || KINDS.some(k => !first[k])) return; const cached = !first.meta.empty; if (!cached && KINDS.some(k => first[k].metadata.fromCache)) return;
     clearTimeout(slow); for (const k of KINDS) held[k].forEach(s => receive(k, s)); booted = true; screen('app'); app.ready(); status(); if (!shadow.meta.settings) flush();
+    projects = makeProjects({db, me, token: () => user.getIdToken(), mailUrl: cfg.mailUrl || '', app}); projects.start(); if (code) { history.replaceState(null, '', location.pathname); projects.arrive(code); code = ''; }
   };
   for (const k of KINDS) stops.push(onSnapshot(collection(db, 'users', user.uid, k), {includeMetadataChanges: true}, s => { first[k] = s; if (booted) receive(k, s); else { held[k].push(s); boot(); } }, e => { if (leaving) return; clearTimeout(slow); if (booted) app.warn('Se cortó la conexión con tu cuenta. Recarga la página.'); else { $('l-wait').textContent = 'No se pudo abrir tu agenda. Recarga la página.'; console.error(e.code); } }));
 }
@@ -104,6 +107,7 @@ async function out(force) {
 async function erase(pass) {
   if (user.providerData.some(p => p.providerId === 'google.com')) await reauthenticateWithPopup(user, new GoogleAuthProvider());
   else await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, pass));
+  if (projects) await projects.leaveAll();
   leaving = true; clearTimeout(timer);
   try { for (const k of KINDS) { const s = await getDocsFromServer(collection(db, 'users', user.uid, k)); for (let i = 0; i < s.docs.length; i += 400) { const b = writeBatch(db); s.docs.slice(i, i + 400).forEach(d => b.delete(d.ref)); await b.commit(); } } await deleteUser(user); }
   catch (e) { leaving = false; throw e; }
@@ -114,7 +118,7 @@ const me = () => user ? {uid: user.uid, name: user.displayName || '', email: use
 async function newPass(old, p) { const no = badPass(p, user.email); if (no) throw new Error(no); await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, old)); await updatePassword(user, p); }
 const refresh = async () => { await user.reload(); await user.getIdToken(true); return user.emailVerified; };
 
-window.TC = {save, me, out: f => out(f), erase: plain(erase), newPass: plain(newPass), reset: plain(() => sendPasswordResetEmail(auth, user.email)), verify: plain(() => sendEmailVerification(user)), refresh: plain(refresh), named: n => updateProfile(user, {displayName: n}).catch(() => {}), attach(a) { app = a; begin(); }};
+window.TC = {save, me, projects: {view: () => projects ? projects.view() : [], title: () => projects && projects.title(), home: () => projects && projects.home(), pending: () => projects ? projects.pendingCount() : 0}, out: f => out(f), erase: plain(erase), newPass: plain(newPass), reset: plain(() => sendPasswordResetEmail(auth, user.email)), verify: plain(() => sendEmailVerification(user)), refresh: plain(refresh), named: n => updateProfile(user, {displayName: n}).catch(() => {}), attach(a) { app = a; begin(); }};
 function begin() {
   if (window.top !== window.self) { screen('wait'); $('l-wait').textContent = 'Abre Textocalendar en su propia pestaña para entrar.'; return; }
   if (!cfg.apiKey) { screen('wait'); $('l-wait').textContent = 'Falta conectar el proyecto de Firebase en config.js.'; return; }
@@ -124,7 +128,7 @@ function begin() {
   $('l-form').onsubmit = submit; $('l-swap').onclick = () => setMode(mode === 'in' ? 'up' : 'in'); $('l-forgot').onclick = forgot;
   $('l-google').onclick = () => enter(() => { const g = new GoogleAuthProvider(); g.setCustomParameters({prompt: 'select_account'}); return signInWithPopup(auth, g); });
   $('l-see').onclick = () => { const s = $('l-pass').type === 'password'; $('l-pass').type = s ? 'text' : 'password'; $('l-see').textContent = s ? 'Ocultar' : 'Ver'; };
-  setMode('in'); screen('wait');
+  setMode('in'); screen('wait'); if (/^[\w-]{20,80}$/.test(code)) { $('l-invite').hidden = false; } else code = '';
   onAuthStateChanged(auth, u => {
     if (leaving) return; if (user && (!u || u.uid !== user.uid)) { leaving = true; location.reload(); return; }
     if (!u) return screen('form'); if (user) return; user = u;
