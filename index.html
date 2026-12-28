@@ -417,17 +417,21 @@ function formTimes(t){const rd=t.rem.slice(0,10),rt=t.rem.slice(11),x={sd:t.star
  if(!t.start&&!t.end)x.sd=x.ed=rd;if(rd===x.sd)x.st=rt;else if(rd===t.end)x.et=rt;else x.alarm=t.rem;
  if(x.st&&+t.dur>0){const q=mm(rt)+ +t.dur;x.et=hh(q%1440);if(x.sd===x.ed)x.ed=plus(x.sd,q/1440|0)}return x}
 const gap=x=>x.sd&&x.st&&x.ed&&x.et?Math.round((toDate(x.ed)-toDate(x.sd))/864e5)*1440+mm(x.et)-mm(x.st):0;
-function settle(t,x){if(x.sd&&x.ed&&x.ed<x.sd)return'El día de fin es anterior al de inicio.';if(x.st&&!x.sd)return'Elige el día de inicio.';if(x.et&&!x.ed)return'Elige el día de fin.';
- if(x.st){const g=gap(x);if(x.et&&g<=0)return'La hora de fin debe ser después de la hora de inicio.';Object.assign(t,{start:x.sd,end:x.ed||x.sd,rem:x.sd+'T'+x.st,dur:x.et?g%1440||1440:''})}
- else if(x.et)Object.assign(t,{start:x.sd<x.ed?x.sd:'',end:x.ed,rem:x.ed+'T'+x.et});else Object.assign(t,{start:x.sd,end:x.ed,rem:x.alarm});return''}
-function editor(){const t=ui.draft;if(!t)return[el('p',{textContent:'No hay ninguna tarea abierta.'})];const isNew=!byId(t.id);
- const inp=(k,type,p={})=>el('input',{id:'e-'+k,type,...p,value:t[k]||'',oninput:e=>{t[k]=e.target.value}});
- if(!ui.tf||ui.tf.t!==t)ui.tf={t,x:formTimes(t)};const x=ui.tf.x,F={};
- const paint=()=>{for(const k in F)if(F[k].value!==x[k])F[k].value=x[k];mins.style.display=x.st?'none':'';settle(t,x)};
- const tin=(k,type)=>F[k]=el('input',{id:'e-'+k,type,value:x[k],oninput:e=>{const v=e.target.value.slice(0,type==='time'?5:10),len=gap(x)||(x.st?0:+t.dur||0),old=x.sd;x[k]=v;
+function timeError(x){return x.sd&&x.ed&&x.ed<x.sd?'El día de fin es anterior al de inicio.':x.st&&!x.sd?'Elige el día de inicio.':x.et&&!x.ed?'Elige el día de fin.':x.st&&x.et&&gap(x)<=0?'La hora de fin debe ser después de la hora de inicio.':''}
+// Los cuatro campos. Al mover el inicio, el fin se mueve igual. Los usan la tarea personal y la de proyecto
+function timeFields(x,pre,base,after){const F={},paint=()=>{for(const k in F)if(F[k].value!==x[k])F[k].value=x[k];after()};
+ const tin=(k,type)=>F[k]=el('input',{id:pre+k,type,value:x[k],oninput:e=>{const v=e.target.value.slice(0,type==='time'?5:10),len=gap(x)||base(),old=x.sd;x[k]=v;
   if(k==='sd'&&v){if(old&&x.ed&&x.ed>=old)x.ed=plus(x.ed,Math.round((toDate(v)-toDate(old))/864e5));else if(!x.ed)x.ed=v}
   if(k==='st'&&v){if(!x.sd)x.sd=x.ed||today();if(!x.ed)x.ed=x.sd;if(len>0&&(x.et||x.sd===x.ed)){const q=mm(v)+len;x.et=hh(q%1440);x.ed=plus(x.sd,q/1440|0)}}
   if(k==='et'&&v&&!x.ed)x.ed=x.sd||today();paint()}});
+ return[el('div',{className:'row two'},lab('Día de inicio',tin('sd','date')),lab('Hora de inicio',tin('st','time'))),el('div',{className:'row two'},lab('Día de fin',tin('ed','date')),lab('Hora de fin',tin('et','time')))]}
+function settle(t,x){const no=timeError(x);if(no)return no;
+ if(x.st){const g=gap(x);Object.assign(t,{start:x.sd,end:x.ed||x.sd,rem:x.sd+'T'+x.st,dur:x.et?g%1440||1440:''})}
+ else if(x.et)Object.assign(t,{start:x.sd<x.ed?x.sd:'',end:x.ed,rem:x.ed+'T'+x.et});else Object.assign(t,{start:x.sd,end:x.ed,rem:x.alarm});return''}
+function editor(){const t=ui.draft;if(!t)return[el('p',{textContent:'No hay ninguna tarea abierta.'})];const isNew=!byId(t.id);
+ const inp=(k,type,p={})=>el('input',{id:'e-'+k,type,...p,value:t[k]||'',oninput:e=>{t[k]=e.target.value}});
+ if(!ui.tf||ui.tf.t!==t)ui.tf={t,x:formTimes(t)};const x=ui.tf.x;
+ const F2=timeFields(x,'e-',()=>x.st?0:+t.dur||0,()=>{mins.style.display=x.st?'none':'';settle(t,x)});
  const addP=()=>{const n=(ui['e-pn']||'').trim(),m=(ui['e-pe']||'').trim();if(!n)return say('Escribe el nombre.');if(m&&!mailOk(m))return say('Ese correo no parece válido.');const p=m?{n,e:m}:person(n);t.people=t.people.filter(x=>norm(x.n)!==norm(n)).concat(p);if(m){data.contacts=data.contacts.filter(c=>norm(c.n)!==norm(n)).concat({n,e:m});save()}ui['e-pn']=ui['e-pe']='';render()};
  const free=data.contacts.filter(c=>!t.people.some(p=>norm(p.n)===norm(c.n)));
  const store=()=>{t.title=t.title.trim();if(!t.title)return say('Ponle un nombre a la tarea.');const no=settle(t,x);if(no)return say(no);if(t.rep&&!t.start&&!t.end&&!t.rem)return say('Para que se repita necesita una fecha.');
@@ -437,8 +441,7 @@ function editor(){const t=ui.draft;if(!t)return[el('p',{textContent:'No hay ning
  return[el('div',{className:'card'},
   t.ink&&inkEl(t.ink,220,560),lab(t.ink?'Nombre para buscarla':'Tarea',inp('title','text')),
   el('div',{className:'row'},lab('Icono',pick(ICONS.map(v=>[v,NAMES[v]]),t.icon||'📝',v=>{t.icon=v})),lab('Prioridad',pick(Object.keys(PRI).map(v=>[v,PRI[v]+' '+v]),t.pri,v=>{t.pri=v})),lab('Estado',pick(ST.map((v,i)=>[v,STN[i]]),t.status,v=>{t.status=v})),lab('Sección',pick(data.secs,t.sec,v=>{t.sec=v}))),
-  el('div',{className:'row two'},lab('Día de inicio',tin('sd','date')),lab('Hora de inicio',tin('st','time'))),
-  el('div',{className:'row two'},lab('Día de fin',tin('ed','date')),lab('Hora de fin',tin('et','time'))),
+  ...F2,
   x.alarm&&el('div',{className:'row'},el('span',{textContent:'🔔 Aviso: '+human(x.alarm.slice(0,10))+' '+x.alarm.slice(11)}),btn('Quitar',()=>{x.alarm='';settle(t,x);render()})),
   el('div',{className:'row'},mins,lab('Se repite',pick(Object.entries(REP),t.rep||'',v=>{t.rep=v}))),
   el('small',{textContent:sy.on?'🔔 Al guardar, el aviso queda en tu Google Calendar.':mcp?'🔔 ¿Quieres que suene el teléfono? Activa los avisos en Ajustes.':'Para que el teléfono te avise, guarda y usa «Añadir a Google Calendar».'}),
@@ -669,7 +672,7 @@ window.claude?.hot?.snapshot(()=>({ui}));
 const start=d=>{if(d&&d.ui)ui={...ui,...d.ui};render();pixel()};
 if(CLOUD){downloads={save:async({filename,data})=>{const a=el('a',{href:URL.createObjectURL(new Blob([data])),download:filename});a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}};
  const swap=(o,n)=>{for(const k in o)if(!(k in n))delete o[k];Object.assign(o,n)};
- CLOUD.attach({read:t=>{const x=tasksOf(t)[0];return x&&x.t},log:t=>{log(t);save()},endHour,span,ui:{el,btn,twice,field,pick,lab,dot,svg,link,DOG,PAL,letters,human,isDay,today,mailOk,copyText,go,render,get state(){return ui}},who,setName(n){data.name=n.slice(0,60);save();CLOUD.named(data.name)},get data(){return data},say,ready:start,quiet(){say('');calm()},warn(t){if(warn===t)return;warn=t;$('warn').hidden=!t;$('warn').textContent=t},
+ CLOUD.attach({read:t=>{const x=tasksOf(t)[0];return x&&x.t},log:t=>{log(t);save()},formTimes,timeFields,timeError,span,ui:{el,btn,twice,field,pick,lab,dot,svg,link,DOG,PAL,letters,human,isDay,today,mailOk,copyText,go,render,get state(){return ui}},who,setName(n){data.name=n.slice(0,60);save();CLOUD.named(data.name)},get data(){return data},say,ready:start,quiet(){say('');calm()},warn(t){if(warn===t)return;warn=t;$('warn').hidden=!t;$('warn').textContent=t},
   put(kind,id,o){if(kind==='meta'){const n=normalize({...o,tasks:[],pages:[]});for(const k of['secs','contacts','dayStart','noLunch','phone','name','photo'])data[k]=n[k];return}
    if(kind==='pages'){if(page&&page.id===id)return;const n=normalize({pages:[{...o,id}]}).pages[0],i=data.pages.findIndex(x=>x.id===id);if(!n)return;if(i>=0)swap(data.pages[i],n);else data.pages.push(n);data.pages.sort((a,b)=>b.ts-a.ts);return data.pages.find(x=>x.id===id)}
    const n=normalize({tasks:[{...o,id}],secs:data.secs.slice()}).tasks[0],t=byId(id);if(!data.secs.includes(n.sec))data.secs.push(n.sec);if(t)swap(t,n);else data.tasks.push(n);return byId(id)},
