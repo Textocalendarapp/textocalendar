@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Textocalendar</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://apis.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://www.google.com/images/cleardot.gif; connect-src https://*.googleapis.com; frame-src https://*.firebaseapp.com; manifest-src 'self'; base-uri 'none'; form-action 'self'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="description" content="Agenda, calendario y tareas en español. Escribe como hablas y se organiza sola.">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap">
+<style>
+:root{--bg:#fbf5fb;--card:#fff;--fg:#1f2430;--soft:#5d5568;--line:#d5d9e2;--edge:#3b2147;--acc:#a2479f;--sky:linear-gradient(#bfe6ff,#f3e4ff 60%,#fbf5fb);color-scheme:light;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#15171c;--card:#20232b;--fg:#eceef2;--soft:#b9b3c6;--line:#3a3f4c;--edge:#8d6aa3;--sky:linear-gradient(#171a3a,#2a1a3f 60%,#15171c);color-scheme:dark}}
+:root[data-theme=dark]{--bg:#15171c;--card:#20232b;--fg:#eceef2;--soft:#b9b3c6;--line:#3a3f4c;--edge:#8d6aa3;--sky:linear-gradient(#171a3a,#2a1a3f 60%,#15171c);color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.45 system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:'Press Start 2P',monospace;font-size:14px;line-height:1.7;margin:22px 0 10px;font-weight:400}
+h3{font-size:12px}
+p{margin:8px 0}small,.soft{color:var(--soft);font-size:14px}
+button,.b,input,select,textarea{font:inherit;color:var(--fg);background:var(--card);border:2px solid var(--edge);border-radius:8px;padding:9px 12px;min-height:44px;max-width:100%}
+button,.b{font-weight:700;box-shadow:0 4px 0 var(--edge);margin-bottom:4px;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:.35em;touch-action:manipulation}
+button:active,.b:active{transform:translateY(3px);box-shadow:0 1px 0 var(--edge)}
+:focus-visible{outline:3px solid #e476ad;outline-offset:2px}
+.b:focus-within{outline:3px solid #e476ad;outline-offset:2px}
+[aria-pressed=true],[aria-current=page],.p{background:var(--acc)!important;color:#fff!important}
+input[type=checkbox]{width:22px;min-height:22px;accent-color:var(--acc)}
+input[type=range]{padding:0;border:0;background:none;accent-color:var(--acc)}
+textarea{width:100%;resize:vertical;line-height:1.6}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+.row>.grow{flex:1 1 170px}
+.vh{position:absolute;width:1px;height:1px;opacity:0;min-height:0;padding:0;border:0}
+#app{display:grid;grid-template-columns:230px minmax(0,1fr);min-height:100vh}
+nav{background:#3b2147;color:#fff;padding:14px;display:flex;flex-direction:column;gap:4px;position:sticky;top:0;height:100vh;overflow-y:auto}
+nav button{background:none;border:0;box-shadow:none;color:#fff;margin:0;flex:none;justify-content:flex-start;text-align:left}
+nav b{font:400 13px/1.7 'Press Start 2P',monospace}nav hr{width:100%;border:0;border-top:2px solid #6d4a80;margin:8px 0}
+main{background:var(--sky);padding:14px max(16px,3vw) 120px}
+main>*{max-width:900px;margin-inline:auto}
+#bar{display:flex;gap:8px;justify-content:space-between}
+.only{display:none!important}
+@media(max-width:760px){
+ #app{display:block}main{min-height:100vh}
+ nav{position:fixed;z-index:5;inset:auto 0 0 0;height:auto;flex-direction:row;padding:6px 6px calc(env(safe-area-inset-bottom,0px) + 6px);gap:2px;overflow:visible}
+ nav .side{display:none}.only{display:inline-flex!important}
+ nav button{flex:1 1 0;flex-direction:column;justify-content:center;gap:2px;padding:6px 2px;font-size:13px;font-weight:600;min-height:52px}
+}
+.card,.cal>*{background:var(--card);border:2px solid var(--edge);box-shadow:3px 3px 0 #3b214755;border-radius:8px}
+.card{padding:12px;margin:10px 0}
+.task{border-left:8px solid #e476ad}.task.done .t{text-decoration:line-through;opacity:.65}
+.head{display:flex;gap:10px;align-items:flex-start}.head .t{flex:1;font-weight:700;overflow-wrap:anywhere;padding-top:9px}
+.tick{width:44px;padding:0;justify-content:center;flex:none;font-size:20px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+.chip{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:2px 10px;font-size:14px;overflow-wrap:anywhere}
+.chip.bad{background:#b3261e;color:#fff;border-color:#b3261e}
+.foot{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:flex-start}.foot>details{flex:1 1 130px}.foot>details[open]{flex-basis:100%}
+.notes{white-space:pre-wrap;overflow-wrap:anywhere}
+summary{cursor:pointer;padding:8px 0;min-height:44px;display:flex;align-items:center;color:var(--soft);font-weight:600}summary::before{content:'▸';margin-right:6px}details[open]>summary::before{content:'▾'}
+select.s0{background:#7a5cc7;color:#fff}select.s1{background:#fdab3d;color:#222}select.s2{background:#007a48;color:#fff}
+.lab{display:grid;gap:4px;font-size:14px;font-weight:600;flex:1 1 150px}.lab>*{width:100%;font-size:16px;font-weight:400}
+.chk{display:flex;gap:10px;align-items:center;min-height:44px}
+#quick,#big{font-size:20px}
+.slot{display:grid;grid-template-columns:auto 62px minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 10px;margin:8px 0}
+.slot time{font-weight:700;font-variant-numeric:tabular-nums}.slot time small{display:block;font-weight:400}
+.slot .t{font-weight:700;overflow-wrap:anywhere}
+.slot.now{background:#fdab3d;color:#222}.slot.now small{color:#4a3208}
+.acts{display:flex;gap:6px;flex-wrap:wrap}
+@media(max-width:520px){.slot{grid-template-columns:auto 56px minmax(0,1fr)}.slot .acts{grid-column:2/-1}}
+.track{height:22px;background:var(--card);border:2px solid var(--edge)}.bar{height:100%;background:repeating-linear-gradient(90deg,#f5b820 0 14px,#c98a00 14px 18px)}
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.cal>b{background:none;border:0;box-shadow:none;text-align:center;font-size:14px}.cal>span{visibility:hidden}
+.cal>button{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:2px;min-height:76px;padding:4px;margin:0;text-align:left;font-size:14px;overflow:hidden}
+.cal i{font:600 13px/1.4 system-ui;background:#e476ad;color:#222;border-radius:4px;padding:0 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cal .today{background:#fff3c9;color:#222}
+@media(max-width:600px){.cal>button{min-height:58px}.cal i{text-overflow:clip;padding:0 2px}.cal i span{display:none}}
+.px{width:1.35em;height:1.35em;image-rendering:pixelated;vertical-align:-.3em;flex:none}
+.big{width:100%;justify-content:flex-start;margin:6px 0 10px;padding:14px}.big>div{text-align:left}.big div>span{display:block;font-weight:400;font-size:14px;color:var(--soft)}
+.thumb{width:260px;background:#fff;border:2px solid var(--edge);display:block;cursor:pointer}
+#toast{position:fixed;z-index:20;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom,0px) + 84px);width:max-content;max-width:calc(100vw - 32px);background:#1f1428;color:#fff;border:2px solid #e476ad;border-radius:10px;padding:10px 14px;display:flex;gap:12px;align-items:center}
+#toast:empty{display:none}#toast button{background:#e476ad;color:#1f1428;box-shadow:none;margin:0;flex:none}
+#pad{position:fixed;inset:0;background:var(--bg);display:none;flex-direction:column;padding:calc(env(safe-area-inset-top,0px) + 6px) 8px calc(env(safe-area-inset-bottom,0px) + 8px);z-index:9;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#pad .row{margin:3px 0}#pad button{padding:6px 10px}
+#c{flex:1;min-height:0;width:100%;background:#fff;touch-action:none;border:2px solid var(--edge);object-fit:contain}
+.sw{width:44px;border-radius:50%}
+#wheel{position:absolute;top:110px;left:8px;background:var(--card);border:2px solid var(--edge);border-radius:12px;padding:12px;z-index:2}
+#disc{width:220px;height:220px;border-radius:50%;touch-action:none;background:radial-gradient(closest-side,#fff,transparent),conic-gradient(from 90deg,red,#ff0,#0f0,#0ff,#00f,#f0f,red)}
+#login{min-height:100vh;background:var(--sky);display:grid;place-items:center;padding:24px 16px}
+.l-box{width:100%;max-width:400px}.l-logo,.l-box>h1{text-align:center;margin:0 0 8px}.l-logo svg{width:84px;height:84px}
+#l-wait{text-align:center}#l-form{padding:18px;display:grid;gap:12px}#l-form h2{margin:0}#l-form>button{width:100%;justify-content:center}
+.l-or{text-align:center;margin:0;color:var(--soft)}.l-pass{display:flex;gap:8px}.l-pass input{flex:1}
+.l-link{background:none;border:0;box-shadow:none;text-decoration:underline;font-weight:600;padding-inline:4px}
+#l-msg{margin:0;color:#b3261e;font-weight:600}#l-msg.ok{color:#00663c}#l-msg:empty{display:none}
+@media(prefers-color-scheme:dark){#l-msg{color:#ffb4ab}#l-msg.ok{color:#7ddba9}}
+</style></head><body>
+<div id="login"><div class="l-box">
+<div class="l-logo"><svg width="52" height="52" viewBox="0 0 64 64" aria-hidden="true"><rect x="6" y="10" width="52" height="50" rx="14" fill="#f7d9ec"/><path d="M6 26V24a14 14 0 0114-14h24a14 14 0 0114 14v2z" fill="#b065c9"/><rect x="18" y="4" width="6" height="13" rx="3" fill="#e476ad"/><rect x="40" y="4" width="6" height="13" rx="3" fill="#e476ad"/><circle cx="23" cy="38" r="3" fill="#3b2147"/><circle cx="41" cy="38" r="3" fill="#3b2147"/><path d="M22 46q10 9 20 0" fill="none" stroke="#3b2147" stroke-width="3" stroke-linecap="round"/></svg></div><h1>Textocalendar</h1>
+<p id="l-wait" role="status">Abriendo tu agenda…</p>
+<form id="l-form" class="card" hidden novalidate>
+<h2 id="l-title">Entrar</h2>
+<button type="button" id="l-google"><svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.700 1.200 9.200 3.600l6.900-6.900C35.900 2.400 30.500 0 24 0 14.600 0 6.500 5.400 2.600 13.200l8 6.200C12.400 13.700 17.700 9.500 24 9.500z"/><path fill="#4285F4" d="M47 24.600c0-1.600-.2-3.100-.4-4.600H24v9h12.900c-.6 3-2.300 5.500-4.800 7.200l7.700 6C44.400 38 47 31.900 47 24.600z"/><path fill="#FBBC05" d="M10.500 28.600a14.500 14.500 0 010-9.200l-8-6.200a24 24 0 000 21.600z"/><path fill="#34A853" d="M24 48c6.500 0 11.900-2.100 15.900-5.800l-7.700-6c-2.200 1.500-4.900 2.300-8.200 2.300-6.300 0-11.600-4.200-13.500-9.900l-8 6.200C6.500 42.600 14.600 48 24 48z"/></svg>Continuar con Google</button>
+<p class="l-or">o con tu correo</p>
+<label class="lab">Correo<input id="l-mail" type="email" name="email" autocomplete="username" inputmode="email" autocapitalize="none" required></label>
+<label class="lab">Contraseña<span class="l-pass"><input id="l-pass" type="password" name="password" autocomplete="current-password" required><button type="button" id="l-see">Ver</button></span></label>
+<small id="l-hint" hidden>Mínimo 8 caracteres, con letras y números.</small>
+<label class="chk"><input type="checkbox" id="l-mine" checked>Es mi equipo, no cerrar la sesión</label>
+<p id="l-msg" role="alert"></p>
+<button type="submit" id="l-send" class="p">Entrar</button>
+<div class="row"><button type="button" id="l-swap">Crear una cuenta</button><button type="button" id="l-forgot" class="l-link">Olvidé mi contraseña</button></div>
+</form></div></div>
+<div id="app" hidden><nav id="nav" aria-label="Secciones"></nav><main><div id="bar"></div><p id="warn" class="card" hidden></p><div id="view"></div></main></div>
+<div id="pad" role="dialog" aria-label="Escribir a mano"><div id="tools"></div><canvas id="c"></canvas></div>
+<div id="toast" role="status"></div>
+<script src="config.js"></script><script src="cloud.js"></script><script src="app.js"></script></body></html>

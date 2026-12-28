@@ -1,0 +1,7 @@
+#login{min-height:100vh;background:var(--sky);display:grid;place-items:center;padding:24px 16px}
+.l-box{width:100%;max-width:400px}.l-logo,.l-box>h1{text-align:center;margin:0 0 8px}.l-logo svg{width:84px;height:84px}
+#l-wait{text-align:center}#l-form{padding:18px;display:grid;gap:12px}#l-form h2{margin:0}#l-form>button{width:100%;justify-content:center}
+.l-or{text-align:center;margin:0;color:var(--soft)}.l-pass{display:flex;gap:8px}.l-pass input{flex:1}
+.l-link{background:none;border:0;box-shadow:none;text-decoration:underline;font-weight:600;padding-inline:4px}
+#l-msg{margin:0;color:#b3261e;font-weight:600}#l-msg.ok{color:#00663c}#l-msg:empty{display:none}
+@media(prefers-color-scheme:dark){#l-msg{color:#ffb4ab}#l-msg.ok{color:#7ddba9}}

@@ -1,0 +1,19 @@
+rules_version = '2';
+// Cada persona solo puede leer y escribir lo que cuelga de su propio identificador.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{uid}/{kind}/{id} {
+      function own() { return request.auth != null && request.auth.uid == uid; }
+      function valid() {
+        let d = request.resource.data;
+        return kind in ['tasks', 'pages', 'meta']
+          && d.keys().hasOnly(['j', 'u']) && d.keys().hasAll(['j', 'u'])
+          && d.j is string && d.j.size() < 900000
+          && d.u == request.time;
+      }
+      allow read, delete: if own();
+      allow create, update: if own() && valid();
+    }
+    // Todo lo demás queda cerrado.
+  }
+}

@@ -1,0 +1,141 @@
+// Cuentas y guardado en la nube. Lo usa index.html a través de window.TC.
+import {initializeApp} from 'firebase/app';
+import {initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, browserSessionPersistence, browserPopupRedirectResolver, connectAuthEmulator, onAuthStateChanged, GoogleAuthProvider, EmailAuthProvider, signInWithPopup, reauthenticateWithPopup, reauthenticateWithCredential, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendEmailVerification, sendPasswordResetEmail, setPersistence, signOut, deleteUser} from 'firebase/auth';
+import {initializeFirestore, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache, connectFirestoreEmulator, collection, doc, onSnapshot, writeBatch, getDocsFromServer, serverTimestamp, waitForPendingWrites, terminate, clearIndexedDbPersistence} from 'firebase/firestore';
+
+const $ = id => document.getElementById(id);
+const cfg = window.FIREBASE_CONFIG || {}, KINDS = ['meta', 'tasks', 'pages'], MAX = 880000;
+let auth, db, user = null, app = null, booted = false, timer = 0, stops = [], leaving = false, tooBig = false;
+const shadow = {meta: {}, tasks: {}, pages: {}}; // cómo estaba cada cosa la última vez que coincidió con la nube
+const raw = {meta: {}, tasks: {}, pages: {}};    // el texto exacto que hay en la nube
+
+const ERR = {
+  'auth/invalid-credential': 'El correo o la contraseña no coinciden.', 'auth/wrong-password': 'El correo o la contraseña no coinciden.', 'auth/user-not-found': 'El correo o la contraseña no coinciden.',
+  'auth/email-already-in-use': 'Ese correo ya tiene cuenta. Entra, o recupera tu contraseña.', 'auth/invalid-email': 'Ese correo no parece válido.', 'auth/weak-password': 'Usa una contraseña más larga.', 'auth/password-does-not-meet-requirements': 'Usa una contraseña más larga, con letras y números.',
+  'auth/too-many-requests': 'Demasiados intentos. Espera unos minutos.', 'auth/network-request-failed': 'No hay conexión. Intenta de nuevo.', 'auth/popup-blocked': 'El navegador bloqueó la ventana de Google. Permítela e intenta de nuevo.',
+  'auth/popup-closed-by-user': 'Cerraste la ventana de Google antes de terminar.', 'auth/cancelled-popup-request': '', 'auth/user-disabled': 'Esta cuenta está desactivada.', 'auth/operation-not-allowed': 'Esa forma de entrar aún no está activada.', 'auth/unauthorized-domain': 'Este sitio aún no está autorizado para entrar con Google.',
+  'auth/account-exists-with-different-credential': 'Ese correo ya tiene cuenta con contraseña. Entra con ella.', 'auth/user-mismatch': 'Elige la misma cuenta con la que entraste.'};
+const explain = e => ERR[e && e.code] ?? 'Algo falló. Intenta de nuevo.';
+
+/* ---------- pantalla de entrada ---------- */
+let mode = 'in';
+const note = (t, ok) => { $('l-msg').textContent = t; $('l-msg').className = ok ? 'ok' : ''; };
+const lock = on => document.querySelectorAll('#login button,#login input').forEach(e => { e.disabled = on; });
+function setMode(m) {
+  mode = m; const up = m === 'up';
+  $('l-title').textContent = up ? 'Crear cuenta' : 'Entrar';
+  $('l-send').textContent = up ? 'Crear mi cuenta' : 'Entrar';
+  $('l-swap').textContent = up ? 'Ya tengo cuenta' : 'Crear una cuenta';
+  $('l-forgot').hidden = up; $('l-hint').hidden = !up;
+  $('l-pass').autocomplete = up ? 'new-password' : 'current-password'; note('');
+}
+const screen = s => { $('login').hidden = s === 'app'; $('l-form').hidden = s !== 'form'; $('l-wait').hidden = s !== 'wait'; $('app').hidden = s !== 'app'; };
+async function enter(f) {
+  lock(true); note('');
+  try { const mine = $('l-mine').checked; try { localStorage.setItem('tc-mine', mine ? '1' : '0'); } catch (e) {} await setPersistence(auth, mine ? indexedDBLocalPersistence : browserSessionPersistence); await f(); }
+  catch (e) { note(explain(e)); }
+  lock(false);
+}
+function submit(ev) {
+  ev.preventDefault(); const m = $('l-mail').value.trim(), p = $('l-pass').value;
+  if (!m || !p) return note('Escribe tu correo y tu contraseña.');
+  if (mode === 'up') {
+    if (p.length < 8 || !/\d/.test(p) || !/\p{L}/u.test(p)) return note('La contraseña necesita al menos 8 caracteres, con letras y números.');
+    if (p.toLowerCase().includes(m.split('@')[0].toLowerCase())) return note('No uses tu correo dentro de la contraseña.');
+    return enter(async () => { const c = await createUserWithEmailAndPassword(auth, m, p); $('l-pass').value = ''; sendEmailVerification(c.user).catch(() => {}); });
+  }
+  return enter(async () => { await signInWithEmailAndPassword(auth, m, p); $('l-pass').value = ''; });
+}
+async function forgot() {
+  const m = $('l-mail').value.trim(); if (!m) return note('Escribe tu correo arriba y vuelve a tocar.');
+  lock(true); try { await sendPasswordResetEmail(auth, m); note('Si ese correo tiene cuenta, te llegará un enlace. Mira también en no deseados.', true); }
+  catch (e) { e.code === 'auth/user-not-found' ? note('Si ese correo tiene cuenta, te llegará un enlace. Mira también en no deseados.', true) : note(explain(e)); }
+  lock(false);
+}
+
+/* ---------- guardar y recibir ---------- */
+const pack = () => {
+  const {tasks, pages, secs, contacts, dayStart, noLunch, phone} = app.data;
+  return {meta: {settings: JSON.stringify({secs, contacts, dayStart, noLunch: !!noLunch, phone})}, tasks: Object.fromEntries(tasks.map(t => [t.id, JSON.stringify(t)])), pages: Object.fromEntries(pages.map(p => [p.id, JSON.stringify(p)]))};
+};
+function save() { if (!booted || leaving) return; clearTimeout(timer); timer = setTimeout(flush, 700); }
+function flush() {
+  clearTimeout(timer); timer = 0; if (!booted || leaving) return;
+  const now = pack(), ops = []; tooBig = false;
+  for (const k of KINDS) {
+    for (const id in now[k]) if (now[k][id] !== shadow[k][id]) { if (new Blob([now[k][id]]).size > MAX) { tooBig = true; continue; } ops.push([k, id, now[k][id]]); }
+    for (const id in shadow[k]) if (!(id in now[k])) ops.push([k, id, null]);
+  }
+  let size = 0, group = []; const send = () => {
+    if (!group.length) return; const b = writeBatch(db), mine = group; group = []; size = 0;
+    for (const [k, id, j] of mine) { const r = doc(db, 'users', user.uid, k, id); if (j === null) { b.delete(r); delete shadow[k][id]; delete raw[k][id]; } else { b.set(r, {j, u: serverTimestamp()}); shadow[k][id] = raw[k][id] = j; } }
+    b.commit().then(status, () => { for (const [k, id] of mine) { delete shadow[k][id]; delete raw[k][id]; } app.warn('No se pudo guardar el último cambio en tu cuenta. Revisa tu conexión y vuelve a intentarlo.'); });
+  };
+  for (const o of ops) { const n = o[2] ? o[2].length : 0; if (group.length >= 400 || size + n > 4e6) send(); group.push(o); size += n; } send(); status();
+}
+const status = () => { if (app && booted) app.warn(tooBig ? 'Una página del cuaderno es demasiado grande para guardarla. Divídela en dos.' : navigator.onLine === false ? 'Sin conexión. Tus cambios se guardarán en tu cuenta cuando vuelva.' : ''); };
+function receive(k, snap) {
+  let changed = false; const now = pack();
+  for (const c of snap.docChanges()) {
+    if (c.doc.metadata.hasPendingWrites) continue; const id = c.doc.id, dirty = id in shadow[k] && now[k][id] !== shadow[k][id];
+    if (c.type === 'removed') { if (!(id in raw[k]) || dirty) continue; delete raw[k][id]; delete shadow[k][id]; app.drop(k, id); changed = true; continue; }
+    const j = c.doc.data().j; if (j === raw[k][id]) continue; raw[k][id] = j; if (dirty) continue;
+    let o; try { o = JSON.parse(j); } catch (e) { continue; } const got = app.put(k, id, o); shadow[k][id] = k === 'meta' ? pack().meta.settings : got ? JSON.stringify(got) : j; changed = true;
+  }
+  if (changed && booted) app.quiet();
+}
+function listen() {
+  screen('wait'); const first = {}, held = {meta: [], tasks: [], pages: []};
+  const slow = setTimeout(() => { $('l-wait').textContent = 'Está tardando. La primera vez necesitas conexión a internet.'; }, 9000);
+  const boot = () => {
+    if (booted || KINDS.some(k => !first[k])) return; const cached = !first.meta.empty; if (!cached && KINDS.some(k => first[k].metadata.fromCache)) return;
+    clearTimeout(slow); for (const k of KINDS) held[k].forEach(s => receive(k, s)); booted = true; screen('app'); app.ready(); status(); if (!shadow.meta.settings) flush();
+  };
+  for (const k of KINDS) stops.push(onSnapshot(collection(db, 'users', user.uid, k), {includeMetadataChanges: true}, s => { first[k] = s; if (booted) receive(k, s); else { held[k].push(s); boot(); } }, e => { if (leaving) return; clearTimeout(slow); if (booted) app.warn('Se cortó la conexión con tu cuenta. Recarga la página.'); else { $('l-wait').textContent = 'No se pudo abrir tu agenda. Recarga la página.'; console.error(e.code); } }));
+}
+
+/* ---------- cuenta ---------- */
+const wipe = async () => { stops.forEach(f => f()); stops = []; try { await terminate(db); await clearIndexedDbPersistence(db); } catch (e) {} };
+async function out(force) {
+  flush(); const ok = await Promise.race([waitForPendingWrites(db).then(() => true, () => false), new Promise(r => setTimeout(() => r(false), 4000))]);
+  if (!ok && !force) return false; leaving = true; await wipe(); await signOut(auth); location.reload(); return true;
+}
+async function erase(pass) {
+  if (user.providerData.some(p => p.providerId === 'google.com')) await reauthenticateWithPopup(user, new GoogleAuthProvider());
+  else await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, pass));
+  leaving = true; clearTimeout(timer);
+  try { for (const k of KINDS) { const s = await getDocsFromServer(collection(db, 'users', user.uid, k)); for (let i = 0; i < s.docs.length; i += 400) { const b = writeBatch(db); s.docs.slice(i, i + 400).forEach(d => b.delete(d.ref)); await b.commit(); } } await deleteUser(user); }
+  catch (e) { leaving = false; throw e; }
+  await wipe(); location.reload();
+}
+let forceOut = false;
+function card({el, btn, twice, field, ui, say, render}) {
+  if (!user) return null; const google = user.providerData.some(p => p.providerId === 'google.com');
+  return el('div', {className: 'card'}, el('h3', {style: 'margin-top:0', textContent: '👤 Mi cuenta'}), el('p', {style: 'overflow-wrap:anywhere', textContent: user.email + (google ? ' · con Google' : '')}),
+    !user.emailVerified && el('div', {}, el('p', {textContent: 'Falta confirmar tu correo. Así podrás recuperar la cuenta si olvidas la contraseña.'}), btn('📧 Reenviar correo', () => sendEmailVerification(user).then(() => say('Enviado. Mira también en no deseados.'), e => say(explain(e))))),
+    el('div', {className: 'row'}, btn('🚪 Cerrar sesión', async () => { say('Guardando y cerrando…'); if (!await out(forceOut)) { forceOut = true; say('Hay cambios sin guardar por falta de conexión. Si tocas otra vez, se pierden.'); } }, 'p'), !google && btn('🔑 Cambiar contraseña', () => sendPasswordResetEmail(auth, user.email).then(() => say('Te enviamos un enlace a tu correo.'), e => say(explain(e))))),
+    el('details', {}, el('summary', {textContent: 'Eliminar mi cuenta'}), el('p', {textContent: 'Borra tu cuenta y toda tu agenda. No se puede deshacer.'}), !google && el('input', {id: 'del-pass', type: 'password', autocomplete: 'current-password', placeholder: 'Tu contraseña'}),
+      twice('🗑️ Eliminar todo', '¿Seguro? Toca otra vez', () => { say('Eliminando…'); erase(google ? '' : $('del-pass').value).catch(e => say(explain(e))); })));
+}
+
+window.TC = {save, card, attach(a) { app = a; begin(); }};
+function begin() {
+  if (window.top !== window.self) { screen('wait'); $('l-wait').textContent = 'Abre Textocalendar en su propia pestaña para entrar.'; return; }
+  if (!cfg.apiKey) { screen('wait'); $('l-wait').textContent = 'Falta conectar el proyecto de Firebase en config.js.'; return; }
+  const fb = initializeApp(cfg);
+  auth = initializeAuth(fb, {persistence: [indexedDBLocalPersistence, browserLocalPersistence, browserSessionPersistence], popupRedirectResolver: browserPopupRedirectResolver}); auth.languageCode = 'es';
+  if (cfg.emulator) connectAuthEmulator(auth, 'http://127.0.0.1:9099', {disableWarnings: true});
+  $('l-form').onsubmit = submit; $('l-swap').onclick = () => setMode(mode === 'in' ? 'up' : 'in'); $('l-forgot').onclick = forgot;
+  $('l-google').onclick = () => enter(() => { const g = new GoogleAuthProvider(); g.setCustomParameters({prompt: 'select_account'}); return signInWithPopup(auth, g); });
+  $('l-see').onclick = () => { const s = $('l-pass').type === 'password'; $('l-pass').type = s ? 'text' : 'password'; $('l-see').textContent = s ? 'Ocultar' : 'Ver'; };
+  setMode('in'); screen('wait');
+  onAuthStateChanged(auth, u => {
+    if (leaving) return; if (user && (!u || u.uid !== user.uid)) { leaving = true; location.reload(); return; }
+    if (!u) return screen('form'); if (user) return; user = u;
+    let mine = true; try { mine = localStorage.getItem('tc-mine') !== '0'; } catch (e) {}
+    db = initializeFirestore(fb, {localCache: mine ? persistentLocalCache({tabManager: persistentMultipleTabManager()}) : memoryLocalCache()});
+    if (cfg.emulator) connectFirestoreEmulator(db, '127.0.0.1', 8085); listen();
+  });
+}
+addEventListener('online', status); addEventListener('offline', status);
+document.addEventListener('visibilitychange', () => { if (document.hidden && timer) flush(); }); addEventListener('pagehide', () => { if (timer) flush(); });
