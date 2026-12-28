@@ -2,7 +2,7 @@
 <html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Textocalendar</title>
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://apis.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://lh3.googleusercontent.com https://www.google.com/images/cleardot.gif; connect-src https://*.googleapis.com https://script.google.com https://script.googleusercontent.com; frame-src https://*.firebaseapp.com; manifest-src 'self'; base-uri 'none'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://apis.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://lh3.googleusercontent.com https://www.google.com/images/cleardot.gif; connect-src https://*.googleapis.com https://script.google.com https://script.googleusercontent.com; frame-src https://*.firebaseapp.com; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'self'">
 <meta name="theme-color" content="#1c4fa0">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="description" content="Agenda, calendario y tareas en español. Escribe como hablas y se organiza sola.">
@@ -93,6 +93,7 @@ summary{cursor:pointer;padding:8px 0;min-height:44px;display:flex;align-items:ce
 .li{display:flex;align-items:center;gap:calc((var(--m) - 44px)/2 + 12px);background:none;border:0;border-radius:0;padding:0;min-height:50px;font-size:17px;text-align:left}.li>.ico:first-child{width:22px;height:22px;margin:0 11px}.li>span{flex:1}.li>em{font-style:normal;font-weight:600;font-size:15px;color:var(--soft)}
 .pf{background:var(--nav);border-radius:10px;padding:15px 16px;position:relative;box-shadow:0 5px 14px #1c2b4a38;margin-bottom:12px}.pf>div{background:#fff;color:#1c2b4a;border-radius:5px;padding:12px 92px 16px 14px;min-height:112px;overflow-wrap:anywhere}.pf small{color:#50628a;font-weight:700}.pf b{display:block;font:400 32px/1.1 var(--hand)}.pf span{font-size:14px;font-weight:600}.pf>svg{position:absolute;right:16px;bottom:8px}
 .danger{color:var(--bad);border:0;background:none}
+.pic{max-width:100%;max-height:75vh;border:2px solid var(--edge);border-radius:8px;display:block;margin-top:12px;-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
 .thumb{width:260px;background:#fff;border:2px solid var(--line);border-radius:6px;display:block;cursor:pointer}
 .ink{display:block;max-width:100%;height:auto}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]) .ink{background:#fdfefe;border-radius:6px}}:root[data-theme=dark] .ink{background:#fdfefe;border-radius:6px}
