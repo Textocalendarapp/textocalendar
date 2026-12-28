@@ -1,6 +1,6 @@
 // Cuentas y guardado en la nube. Lo usa index.html a través de window.TC.
 import {initializeApp} from 'firebase/app';
-import {initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, browserSessionPersistence, browserPopupRedirectResolver, connectAuthEmulator, onAuthStateChanged, GoogleAuthProvider, EmailAuthProvider, signInWithPopup, reauthenticateWithPopup, reauthenticateWithCredential, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendEmailVerification, sendPasswordResetEmail, setPersistence, signOut, deleteUser} from 'firebase/auth';
+import {initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, browserSessionPersistence, browserPopupRedirectResolver, connectAuthEmulator, onAuthStateChanged, GoogleAuthProvider, EmailAuthProvider, signInWithPopup, reauthenticateWithPopup, reauthenticateWithCredential, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendEmailVerification, sendPasswordResetEmail, setPersistence, signOut, deleteUser, updatePassword, updateProfile} from 'firebase/auth';
 import {initializeFirestore, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache, connectFirestoreEmulator, collection, doc, onSnapshot, writeBatch, getDocsFromServer, serverTimestamp, waitForPendingWrites, terminate, clearIndexedDbPersistence} from 'firebase/firestore';
 
 const $ = id => document.getElementById(id);
@@ -16,6 +16,8 @@ const ERR = {
   'auth/popup-closed-by-user': 'Cerraste la ventana de Google antes de terminar.', 'auth/cancelled-popup-request': '', 'auth/user-disabled': 'Esta cuenta está desactivada.', 'auth/operation-not-allowed': 'Esa forma de entrar aún no está activada.', 'auth/unauthorized-domain': 'Este sitio aún no está autorizado para entrar con Google.',
   'auth/account-exists-with-different-credential': 'Ese correo ya tiene cuenta con contraseña. Entra con ella.', 'auth/user-mismatch': 'Elige la misma cuenta con la que entraste.'};
 const explain = e => ERR[e && e.code] ?? 'Algo falló. Intenta de nuevo.';
+const plain = f => async (...a) => { try { return await f(...a); } catch (e) { throw new Error(e && e.code ? explain(e) : e.message); } };
+const badPass = (p, m) => p.length < 8 || !/\d/.test(p) || !/\p{L}/u.test(p) ? 'La contraseña necesita al menos 8 caracteres, con letras y números.' : p.toLowerCase().includes(m.split('@')[0].toLowerCase()) ? 'No uses tu correo dentro de la contraseña.' : '';
 
 /* ---------- pantalla de entrada ---------- */
 let mode = 'in';
@@ -40,8 +42,7 @@ function submit(ev) {
   ev.preventDefault(); const m = $('l-mail').value.trim(), p = $('l-pass').value;
   if (!m || !p) return note('Escribe tu correo y tu contraseña.');
   if (mode === 'up') {
-    if (p.length < 8 || !/\d/.test(p) || !/\p{L}/u.test(p)) return note('La contraseña necesita al menos 8 caracteres, con letras y números.');
-    if (p.toLowerCase().includes(m.split('@')[0].toLowerCase())) return note('No uses tu correo dentro de la contraseña.');
+    const no = badPass(p, m); if (no) return note(no);
     return enter(async () => { const c = await createUserWithEmailAndPassword(auth, m, p); $('l-pass').value = ''; sendEmailVerification(c.user).catch(() => {}); });
   }
   return enter(async () => { await signInWithEmailAndPassword(auth, m, p); $('l-pass').value = ''; });
@@ -55,8 +56,8 @@ async function forgot() {
 
 /* ---------- guardar y recibir ---------- */
 const pack = () => {
-  const {tasks, pages, secs, contacts, dayStart, noLunch, phone} = app.data;
-  return {meta: {settings: JSON.stringify({secs, contacts, dayStart, noLunch: !!noLunch, phone})}, tasks: Object.fromEntries(tasks.map(t => [t.id, JSON.stringify(t)])), pages: Object.fromEntries(pages.map(p => [p.id, JSON.stringify(p)]))};
+  const {tasks, pages, secs, contacts, dayStart, noLunch, phone, name, photo} = app.data;
+  return {meta: {settings: JSON.stringify({secs, contacts, dayStart, noLunch: !!noLunch, phone, name, photo})}, tasks: Object.fromEntries(tasks.map(t => [t.id, JSON.stringify(t)])), pages: Object.fromEntries(pages.map(p => [p.id, JSON.stringify(p)]))};
 };
 function save() { if (!booted || leaving) return; clearTimeout(timer); timer = setTimeout(flush, 700); }
 function flush() {
@@ -108,17 +109,12 @@ async function erase(pass) {
   catch (e) { leaving = false; throw e; }
   await wipe(); location.reload();
 }
-let forceOut = false;
-function card({el, btn, twice, field, ui, say, render}) {
-  if (!user) return null; const google = user.providerData.some(p => p.providerId === 'google.com');
-  return el('div', {className: 'card'}, el('h3', {style: 'margin-top:0', textContent: '👤 Mi cuenta'}), el('p', {style: 'overflow-wrap:anywhere', textContent: user.email + (google ? ' · con Google' : '')}),
-    !user.emailVerified && el('div', {}, el('p', {textContent: 'Falta confirmar tu correo. Así podrás recuperar la cuenta si olvidas la contraseña.'}), btn('📧 Reenviar correo', () => sendEmailVerification(user).then(() => say('Enviado. Mira también en no deseados.'), e => say(explain(e))))),
-    el('div', {className: 'row'}, btn('🚪 Cerrar sesión', async () => { say('Guardando y cerrando…'); if (!await out(forceOut)) { forceOut = true; say('Hay cambios sin guardar por falta de conexión. Si tocas otra vez, se pierden.'); } }, 'p'), !google && btn('🔑 Cambiar contraseña', () => sendPasswordResetEmail(auth, user.email).then(() => say('Te enviamos un enlace a tu correo.'), e => say(explain(e))))),
-    el('details', {}, el('summary', {textContent: 'Eliminar mi cuenta'}), el('p', {textContent: 'Borra tu cuenta y toda tu agenda. No se puede deshacer.'}), !google && el('input', {id: 'del-pass', type: 'password', autocomplete: 'current-password', placeholder: 'Tu contraseña'}),
-      twice('🗑️ Eliminar todo', '¿Seguro? Toca otra vez', () => { say('Eliminando…'); erase(google ? '' : $('del-pass').value).catch(e => say(explain(e))); })));
-}
+const byGoogle = () => user.providerData.some(p => p.providerId === 'google.com');
+const me = () => user ? {uid: user.uid, name: user.displayName || '', email: user.email || '', photo: /^https:\/\/lh3\.googleusercontent\.com\//.test(user.photoURL || '') ? user.photoURL : '', google: byGoogle(), verified: user.emailVerified} : {};
+async function newPass(old, p) { const no = badPass(p, user.email); if (no) throw new Error(no); await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, old)); await updatePassword(user, p); }
+const refresh = async () => { await user.reload(); await user.getIdToken(true); return user.emailVerified; };
 
-window.TC = {save, card, attach(a) { app = a; begin(); }};
+window.TC = {save, me, out: f => out(f), erase: plain(erase), newPass: plain(newPass), reset: plain(() => sendPasswordResetEmail(auth, user.email)), verify: plain(() => sendEmailVerification(user)), refresh: plain(refresh), named: n => updateProfile(user, {displayName: n}).catch(() => {}), attach(a) { app = a; begin(); }};
 function begin() {
   if (window.top !== window.self) { screen('wait'); $('l-wait').textContent = 'Abre Textocalendar en su propia pestaña para entrar.'; return; }
   if (!cfg.apiKey) { screen('wait'); $('l-wait').textContent = 'Falta conectar el proyecto de Firebase en config.js.'; return; }
