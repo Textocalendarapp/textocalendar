@@ -7,7 +7,7 @@ const uniq = a => [...new Set(a)], same = (a, b) => a.length === b.length && a.e
 const newId = () => [...crypto.getRandomValues(new Uint8Array(18))].map(n => n.toString(16).padStart(2, '0')).join('');
 const plural = (n, a, b) => n + ' ' + (n === 1 ? a : b);
 
-export function makeProjects({db, me, token, mailUrl, app}) {
+export function makeProjects({db, me, token, mailUrl, app, changed}) {
   const {el, btn, twice, field, pick, lab, dot, svg, link, DOG, PAL, letters, human, isDay, today, mailOk, copyText, go, render} = app.ui, say = app.say, val = id => (app.ui.state[id] || '').trim(), clear = id => { app.ui.state[id] = ''; };
   const S = {screen: 'orgs', org: '', pid: '', tid: '', tab: 'Tablero', item: null, month: today().slice(0, 7), day: today(), role: 'collab', teams: [], kind: 'comite', last: null, denied: false, wrong: ''};
   const D = {orgs: new Map(), invites: new Map(), teams: new Map(), projects: new Map(), items: new Map(), leads: {}}, got = {}, counts = new Map(), healed = new Set(), subs = {};
@@ -33,7 +33,7 @@ export function makeProjects({db, me, token, mailUrl, app}) {
     subs[key.split('|')[0]] = {key, off};
   }
   const stop = k => { if (subs[k]) { subs[k].off(); delete subs[k]; } };
-  function start() { sub('orgs', query(col('orgs'), where('members', 'array-contains', uid)), D.orgs, watch); if (me().verified) sub('invites', query(col('invites'), where('email', '==', me().email.toLowerCase())), D.invites); }
+  function start() { sub('orgs', query(col('orgs'), where('members', 'array-contains', uid)), D.orgs, () => { watch(); watchMine(); }); if (me().verified) sub('invites', query(col('invites'), where('email', '==', me().email.toLowerCase())), D.invites); }
   function watch() {
     if (S.org && !org()) { S.org = ''; S.pid = ''; S.screen = 'orgs'; } const l = leader();
     if (!S.org) { ['teams', 'projects', 'items', 'leads'].forEach(stop); return; }
@@ -48,6 +48,39 @@ export function makeProjects({db, me, token, mailUrl, app}) {
   const relink = (p, t, admins, people) => { const boss = {...p.boss, [t]: admins}, q = {...p, boss}, viewers = views(q), all = {...p.people, ...people}; return updateDoc(pref(p.id), {boss, viewers, people: Object.fromEntries(viewers.filter(u => all[u]).map(u => [u, all[u]]))}); };
   async function setAdmins(t, admins, people) { const T = D.teams.get(t); await updateDoc(tref(t), {admins, people: Object.fromEntries(admins.filter(u => people[u]).map(u => [u, people[u]]))}); for (const p of [...D.projects.values()]) if (p.teams.includes(t)) await relink(p, t, admins, people); return T; }
   const saveProject = (p, x) => { const q = {...p, ...x}, viewers = views(q); return updateDoc(pref(p.id), {...x, viewers, people: Object.fromEntries(viewers.filter(u => q.people[u]).map(u => [u, q.people[u]]))}); };
+
+  /* ---------- lo que tengo asignado, en todas mis organizaciones ---------- */
+  const W = {subs: new Map(), projs: new Map(), items: new Map(), ready: new Set()};
+  // De dónde viene una tarea: organización › comité o área › proyecto
+  const origin = (o, p) => { const O = D.orgs.get(o), k = O && O.kind === 'area' ? 'Área ' : 'Comité '; return {o: O ? O.name : '', c: Object.values(p.tn || {}).map(n => /^(comit[eé]|[aá]rea)(\s|$)/i.test(n) ? n : k + n).join(' + ').slice(0, 200), n: isGen(p) ? '' : p.name}; };
+  const from = (o, p) => { const q = origin(o, p); return [q.o, q.c, q.n].filter(Boolean).join(' › '); };
+  const quit = k => { const f = W.subs.get(k); if (f) f(); W.subs.delete(k); W.items.delete(k); W.projs.delete(k); W.ready.delete(k); };
+  function watchMine() {
+    for (const k of [...W.subs.keys()]) if (!D.orgs.has(k.split('/')[0])) quit(k);
+    for (const o of D.orgs.keys()) if (!W.subs.has(o)) W.subs.set(o, onSnapshot(query(col('orgs', o, 'projects'), where('viewers', 'array-contains', uid)), {includeMetadataChanges: true}, s => {
+      const l = new Map(s.docs.map(d => [o + '/' + d.id, {...d.data(), id: d.id}])); W.projs.set(o, l); if (!s.metadata.fromCache) W.ready.add(o);
+      for (const k of [...W.subs.keys()]) if (k.startsWith(o + '/') && !l.has(k)) quit(k);
+      for (const [k, p] of l) if (!W.subs.has(k)) W.subs.set(k, onSnapshot(query(col('orgs', o, 'projects', p.id, 'items'), where('w', '==', uid)), t => { W.items.set(k, t.docs.map(d => ({...d.data(), id: d.id}))); if (app.ui.state.tab === 'Inicio') app.calm(); }, () => quit(k)));
+      changed(); if (app.ui.state.tab === 'Inicio') app.calm();
+    }, () => quit(o)));
+    changed();
+  }
+  const mine = () => [...W.projs].flatMap(([o, l]) => [...l].flatMap(([k, p]) => (W.items.get(k) || []).filter(i => i.s !== DONE).map(it => ({it, o, p, ...unpack(it)}))));
+  function due() { const d = today(), l = mine(), now = l.filter(q => covers(q.x, d) || q.it.s === 1), late = l.filter(q => q.x.ed && q.x.ed < d && !now.includes(q)); return {now: now.sort((a, b) => (a.x.sd === d && a.x.st || '99').localeCompare(b.x.sd === d && b.x.st || '99')), late: late.sort((a, b) => a.x.ed.localeCompare(b.x.ed))}; }
+  function mineToday() {
+    const {now, late} = due(); if (!now.length && !late.length) return []; const chip = (t, c = '') => el('span', {className: 'chip ' + c, textContent: t});
+    const mark = (q, s) => updateDoc(ref('orgs', q.o, 'projects', q.p.id, 'items', q.it.id), {s, at: serverTimestamp()}).catch(oops);
+    const row = (q, old) => { const t = q.it.t, h = label(q.x, short); return el('div', {className: 'task'}, btn('', () => { mark(q, DONE); say('Terminada: ' + t, () => mark(q, q.it.s)); }, 'tick', {label: 'Terminar: ' + t}),
+      el('div', {}, el('div', {className: 't'}, el('span', {textContent: t})), el('div', {className: 'chips'}, old && chip('⚠️ Atrasada', 'bad'), old ? chip('🗓️ ' + human(q.x.ed)) : h && chip('⏰ ' + h), q.it.s > 0 && chip(STATES[q.it.s]), chip('🏢 ' + from(q.o, q.p), 'from'))),
+      btn('✏️', () => { go('Proyectos'); S.org = q.o; S.pid = q.p.id; S.item = {...q.it}; S.screen = 'item'; watch(); render(); }, 'i', {label: 'Abrir: ' + t})); };
+    return [el('h2', {textContent: '👥 De mis proyectos'}), ...now.map(q => row(q)), ...late.map(q => row(q, true))];
+  }
+  // Para el correo diario: mis proyectos con su origen, y el permiso para leer mis tareas en cada uno
+  const boards = () => Object.fromEntries([...W.projs].flatMap(([o, l]) => [...l].map(([k, p]) => [k, origin(o, p)])).sort(([a], [b]) => a < b ? -1 : 1).slice(0, 80));
+  const board1 = (k, r) => { const [o, p] = k.split('/'); return ref('orgs', o, 'projects', p, 'lector', r); };
+  const lend = (r, keys) => Promise.all(keys.map(k => setDoc(board1(k, r), {v: arrayUnion(uid)}, {merge: true})));
+  const unlend = (r, keys) => Promise.all(keys.map(k => updateDoc(board1(k, r), {v: arrayRemove(uid)}).catch(() => {})));
+  const settled = () => got.orgs === true && [...D.orgs.keys()].every(o => W.ready.has(o));
 
   /* ---------- invitaciones ---------- */
   const url = c => location.origin + location.pathname + '?i=' + c;
@@ -186,7 +219,7 @@ export function makeProjects({db, me, token, mailUrl, app}) {
   function board() {
     const p = D.projects.get(S.pid); if (!p) return [wait()]; const all = sorted(), can = runs(p), v = [el('div', {className: 'row', style: 'justify-content:space-between;flex-wrap:nowrap'}, faces(p.viewers, p.people), btn(can ? '👪 Invitar' : '👥 Personas', () => open('people'))), seg([['Tablero', 'Tablero'], ['Calendario', 'Calendario'], ['Mías', 'Mis tareas']], S.tab, k => { S.tab = k; })];
     if (!got.items) return [...v, wait()];
-    if (S.tab === 'Mías') { const m = all.filter(i => i.w === uid).sort((x, y) => (x.s === DONE) - (y.s === DONE) || (x.d || '9').localeCompare(y.d || '9')); return [...v, m.length ? tint(el('div', {className: 'gp'}, ...m.map(i => line(i, p))), PAL[3]) : dog('Aquí no tienes tareas asignadas.'), ...(m.some(i => i.s !== DONE) ? [el('div', {className: 'row'}, btn('📅 Pasar las pendientes a Outlook', () => app.outlook(m.filter(i => i.s !== DONE).map(i => { const u = unpack(i); return {id: i.id, t: i.t, n: u.n, x: u.x}; }))))] : [])]; }
+    if (S.tab === 'Mías') { const m = all.filter(i => i.w === uid).sort((x, y) => (x.s === DONE) - (y.s === DONE) || (x.d || '9').localeCompare(y.d || '9')); return [...v, m.length ? tint(el('div', {className: 'gp'}, ...m.map(i => line(i, p))), PAL[3]) : dog('Aquí no tienes tareas asignadas.'), ...(m.some(i => i.s !== DONE) ? [el('div', {className: 'row'}, btn('📅 Pasar las pendientes a Outlook', () => app.outlook(m.filter(i => i.s !== DONE).map(i => { const u = unpack(i); return {id: i.id, t: i.t, n: ['De: ' + from(S.org, p), u.n].filter(Boolean).join('\n'), x: u.x}; }))))] : [])]; }
     if (S.tab === 'Calendario') return [...v, ...month(all, p)];
     const groups = p.groups.length ? p.groups : [{id: 'g1', n: 'Tareas', c: 3}], ids = groups.map(g => g.id);
     groups.forEach((g, i) => v.push(tint(el('div', {className: 'gp'}, el('div', {className: 'gh'}, el('h3', {textContent: g.n}), can && btn('✏️', () => open('group', {gid: g.id}), 'i', {label: 'Editar grupo ' + g.n})), ...all.filter(x => x.g === g.id || !i && !ids.includes(x.g)).map(x => line(x, p)), el('form', {className: 'ad', onsubmit: e => { e.preventDefault(); addItem(g.id); }}, field('n-' + g.id, {placeholder: 'Añadir tarea', maxLength: 200, enterKeyHint: 'send', aria: {label: 'Añadir tarea en ' + g.n}}), el('button', {type: 'submit', className: 'i', ariaLabel: 'Añadir'}, '➕'))), color(g.c))));
@@ -203,7 +236,7 @@ export function makeProjects({db, me, token, mailUrl, app}) {
     return [el('form', {className: 'card', style: 'display:grid;gap:12px', onsubmit: e => { e.preventDefault(); if (!i.t.trim()) return say('Ponle un nombre a la tarea.'); const no = app.timeError(i.x); if (no) return say(no); setItem(i, {t: i.t.trim().slice(0, 200), g: i.g, s: i.s, w: i.w, ...pack(i.x, i.n)}); open('proj'); say('Tarea guardada.'); }},
       lab('Tarea', el('input', {id: 'i-t', value: i.t, maxLength: 200, oninput: e => { i.t = e.target.value; }})), el('div', {className: 'row', style: 'margin:0'}, lab('Responsable', pick([['', 'Nadie todavía'], ...p.viewers.filter(u => p.people[u]).map(u => [u, p.people[u].n])], i.w in p.people ? i.w : '', v => { i.w = v; })), lab('Estado', pick(STATES.map((t, k) => [String(k), t]), String(i.s), v => { i.s = +v; }))),
       ...app.timeFields(i.x, 'i-', () => 0, () => {}), el('div', {className: 'row', style: 'margin:0'}, lab('Grupo', pick(p.groups.map(g => [g.id, g.n]), p.groups.some(g => g.id === i.g) ? i.g : p.groups[0] ? p.groups[0].id : '', v => { i.g = v; }))), lab('Notas', el('textarea', {id: 'i-n', rows: 4, maxLength: 2940, value: i.n, oninput: e => { i.n = e.target.value; }})),
-      el('div', {className: 'row', style: 'margin:0'}, el('button', {type: 'submit', className: 'p', textContent: '💾 Guardar'}), i.id && (i.x.sd || i.x.ed) && btn('📅 Pasar a Outlook', () => { const no = app.timeError(i.x); no ? say(no) : app.outlook([i]); }), (cur.by === uid || runs(p)) && twice('🗑️ Eliminar', '¿Eliminar? Toca otra vez', () => { deleteDoc(ref('orgs', S.org, 'projects', S.pid, 'items', i.id)).catch(oops); open('proj'); say('Tarea eliminada.'); }))), p.people[cur.by] && info('La creó ' + p.people[cur.by].n + '.')];
+      el('div', {className: 'row', style: 'margin:0'}, el('button', {type: 'submit', className: 'p', textContent: '💾 Guardar'}), i.id && (i.x.sd || i.x.ed) && btn('📅 Pasar a Outlook', () => { const no = app.timeError(i.x); no ? say(no) : app.outlook([{...i, n: ['De: ' + from(S.org, p), i.n].filter(Boolean).join('\n')}]); }), (cur.by === uid || runs(p)) && twice('🗑️ Eliminar', '¿Eliminar? Toca otra vez', () => { deleteDoc(ref('orgs', S.org, 'projects', S.pid, 'items', i.id)).catch(oops); open('proj'); say('Tarea eliminada.'); }))), p.people[cur.by] && info('La creó ' + p.people[cur.by].n + '.')];
   }
   function groupView() {
     const p = D.projects.get(S.pid), g = p && p.groups.find(x => x.id === S.gid); if (!g) return [wait('Ese grupo ya no está.')]; const n = sorted().filter(i => i.g === g.id).length;
@@ -228,9 +261,9 @@ export function makeProjects({db, me, token, mailUrl, app}) {
     const o = org(), p = D.projects.get(S.pid), list = () => open('orgs', {org: '', pid: ''}), toOrg = () => { open('org', {pid: ''}); tally(true); }, toP = () => open('proj');
     if (S.screen === 'orgs' || !o) return ['Proyectos', 'Lo que haces con otras personas', null];
     const nt = D.teams.size, sub = leader() ? 'Lideras: ves toda la organización' : nt ? 'Administras ' + plural(nt, word(), word() === 'área' ? 'áreas' : 'comités') : (n => n ? 'Colaboras en ' + plural(n, 'proyecto', 'proyectos') : 'Colaboras en tareas generales')([...D.projects.values()].filter(p => !isGen(p)).length);
-    return {org: [o.name, sub, list], newteam: [word() === 'área' ? 'Nueva área' : 'Nuevo comité', o.name, toOrg], newproj: ['Nuevo proyecto', o.name, toOrg], team: [(D.teams.get(S.tid) || {}).name || '', o.name, toOrg], orgset: ['Líderes y ajustes', o.name, toOrg], proj: [p ? p.name : 'Proyecto', p ? Object.values(p.tn).join(' + ') || o.name : '', toOrg], item: ['Tarea', p ? p.name : '', toP], group: ['Editar grupo', p ? p.name : '', toP], people: ['Personas', p ? p.name : '', toP]}[S.screen];
+    return {org: [o.name, sub, list], newteam: [word() === 'área' ? 'Nueva área' : 'Nuevo comité', o.name, toOrg], newproj: ['Nuevo proyecto', o.name, toOrg], team: [(D.teams.get(S.tid) || {}).name || '', o.name, toOrg], orgset: ['Líderes y ajustes', o.name, toOrg], proj: [p ? p.name : 'Proyecto', p ? [o.name, origin(S.org, p).c].filter(Boolean).join(' › ') : '', toOrg], item: ['Tarea', p ? from(S.org, p) : '', toP], group: ['Editar grupo', p ? p.name : '', toP], people: ['Personas', p ? p.name : '', toP]}[S.screen];
   }
   function homeTab() { S.last = null; S.item = null; if (S.screen !== 'orgs' && S.org) { S.screen = 'org'; S.pid = ''; } else if (D.orgs.size === 1 && !D.invites.size) { S.org = [...D.orgs.keys()][0]; S.screen = 'org'; } watch(); if (S.org) tally(true); }
   async function arrive(code) { S.screen = 'orgs'; S.org = ''; go('Proyectos'); if (!me().verified) return; try { const d = await getDoc(ref('invites', code)); if (!d.exists()) throw 0; } catch (e) { S.wrong = 'Esa invitación ya se usó, venció o es para otro correo. Entraste con ' + me().email + '.'; refresh(); } }
-  return {start, view: () => (VIEW[S.screen] || orgs)().filter(Boolean), title, home: homeTab, arrive, leaveAll, pendingCount: () => D.invites.size};
+  return {start, view: () => (VIEW[S.screen] || orgs)().filter(Boolean), title, home: homeTab, arrive, leaveAll, mineToday, dueCount: () => due().now.length, boards, lend, unlend, settled, pendingCount: () => D.invites.size};
 }

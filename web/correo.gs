@@ -60,7 +60,22 @@ function leer(ruta, cuerpo) {
   const r = UrlFetchApp.fetch(BASE + ruta, {method: cuerpo ? 'post' : 'get', headers: {Authorization: 'Bearer ' + lector().t}, muteHttpExceptions: true, ...(cuerpo ? {contentType: 'application/json', payload: JSON.stringify(cuerpo)} : {})});
   if (r.getResponseCode() !== 200) throw new Error('No pude leer las tareas (' + r.getResponseCode() + ')'); return JSON.parse(r.getContentText());
 }
-const persona = d => { const f = d.fields; return {id: d.name.split('/').pop(), h: +f.h.integerValue, z: f.z.stringValue, e: f.e.stringValue}; };
+const persona = d => { const f = d.fields; return {id: d.name.split('/').pop(), h: +f.h.integerValue, z: f.z.stringValue, e: f.e.stringValue, p: Object.entries(((f.p || {}).mapValue || {}).fields || {}).map(([k, v]) => { const g = (v.mapValue || {}).fields || {}, s = q => (g[q] || {}).stringValue || ''; return {k: k, de: [s('o'), s('c'), s('n')].filter(Boolean).join(' › ')}; })}; };
+const CABEZA = /^Inicio: (\d{4}-\d\d-\d\d)?(?: ?(\d\d:\d\d))? \| Fin: (\d{4}-\d\d-\d\d)?(?: ?(\d\d:\d\d))?(?:\n|$)/;
+// Las tareas de proyecto que tiene asignadas, cada una con su organización, comité o área y proyecto
+function deProyectos(p) {
+  const l = [];
+  for (const q of p.p.slice(0, 80)) {
+    if (!/^[\w-]+\/[\w-]+$/.test(q.k)) continue; const [o, id] = q.k.split('/'); let r;
+    try { r = leer('/orgs/' + o + '/projects/' + id + ':runQuery', {structuredQuery: {from: [{collectionId: 'items'}], where: {fieldFilter: {field: {fieldPath: 'w'}, op: 'EQUAL', value: {stringValue: p.id}}}}}); }
+    catch (e) { if (/\(40[34]\)/.test(e.message)) continue; throw e; } // ya no está en ese proyecto
+    for (const x of r) {
+      if (!x.document) continue; const f = x.document.fields, d = f.d.stringValue || '', s = +f.s.integerValue, m = CABEZA.exec(f.n.stringValue || ''), si = m && (m[3] || '') === d; if (s === 3) continue;
+      const ini = si && m[1] || d, h = si && m[2], fin = si && m[4]; l.push({title: f.t.stringValue, start: ini, end: d, rem: h ? ini + 'T' + h : fin ? d + 'T' + fin : '', status: s === 1 ? 'En proceso' : 'Inicio', de: q.de});
+    }
+  }
+  return l;
+}
 function tareas(id) {
   const l = []; let sig = '';
   do { const j = leer('/users/' + id + '/tasks?pageSize=300' + (sig ? '&pageToken=' + encodeURIComponent(sig) : '')); for (const d of j.documents || []) try { l.push(JSON.parse(d.fields.j.stringValue)); } catch (x) {} sig = j.nextPageToken || ''; } while (sig);
@@ -71,18 +86,18 @@ function separa(l, hoy) {
   const s = v => String(v || ''), vence = t => s(t.end) || s(t.start) || s(t.rem).slice(0, 10), toca = t => s(t.rem).startsWith(hoy) || (t.start ? t.start <= hoy && (t.end || t.start) >= hoy : t.end === hoy);
   const abiertas = l.filter(t => t.status !== 'Finalizado'), de = abiertas.filter(t => toca(t) || t.status === 'En proceso'), pri = t => ['Alta', 'Media', 'Baja'].indexOf(t.pri || 'Media');
   const hora = t => s(t.rem).startsWith(hoy) ? s(t.rem).slice(11, 16) : '';
-  return {hoy: de.map(t => ({n: s(t.title), h: hora(t), alta: t.pri === 'Alta', p: pri(t)})).sort((a, b) => (a.h || '99').localeCompare(b.h || '99') || a.p - b.p),
-    tarde: abiertas.filter(t => vence(t) && vence(t) < hoy && !de.includes(t)).map(t => ({n: s(t.title), d: vence(t), alta: t.pri === 'Alta'})).sort((a, b) => a.d.localeCompare(b.d))};
+  return {hoy: de.map(t => ({n: s(t.title), de: s(t.de), h: hora(t), alta: t.pri === 'Alta', p: pri(t)})).sort((a, b) => (a.h || '99').localeCompare(b.h || '99') || a.p - b.p),
+    tarde: abiertas.filter(t => vence(t) && vence(t) < hoy && !de.includes(t)).map(t => ({n: s(t.title), de: s(t.de), d: vence(t), alta: t.pri === 'Alta'})).sort((a, b) => a.d.localeCompare(b.d))};
 }
 const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'], DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
 const corta = d => +d.slice(8) + ' ' + MESES[+d.slice(5, 7) - 1], cuantas = (n, a, b) => n + ' ' + (n === 1 ? a : b);
 function agenda(p, dia) {
-  const {hoy, tarde} = separa(tareas(p.id), dia), titulo = DIAS[new Date(dia + 'T12:00:00Z').getUTCDay()] + ' ' + corta(dia), T = 25;
-  const fila = (a, t) => '<tr><td width="76" style="width:76px;padding:7px 10px 7px 0;white-space:nowrap;vertical-align:top;color:#50628a;font-size:15px">' + a + '</td><td style="padding:7px 0;font-size:16px;line-height:1.35">' + (t.alta ? '<b>' + escapa(t.n) + '</b> <span style="color:#b52a2a;font-size:13px">prioridad alta</span>' : escapa(t.n)) + '</td></tr>';
+  const {hoy, tarde} = separa(tareas(p.id).concat(deProyectos(p)), dia), titulo = DIAS[new Date(dia + 'T12:00:00Z').getUTCDay()] + ' ' + corta(dia), T = 25;
+  const fila = (a, t) => '<tr><td width="76" style="width:76px;padding:7px 10px 7px 0;white-space:nowrap;vertical-align:top;color:#50628a;font-size:15px">' + a + '</td><td style="padding:7px 0;font-size:16px;line-height:1.35">' + (t.alta ? '<b>' + escapa(t.n) + '</b> <span style="color:#b52a2a;font-size:13px">prioridad alta</span>' : escapa(t.n)) + (t.de ? '<br><span style="color:#50628a;font-size:13px">' + escapa(t.de) + '</span>' : '') + '</td></tr>';
   const lista = (l, f) => '<table role="presentation" style="width:100%;border-collapse:collapse">' + l.slice(0, T).map(f).join('') + '</table>' + (l.length > T ? '<p style="font-size:14px;color:#50628a">Y ' + (l.length - T) + ' más en la app.</p>' : '');
   const asunto = hoy.length || tarde.length ? [hoy.length && cuantas(hoy.length, 'tarea para hoy', 'tareas para hoy'), tarde.length && cuantas(tarde.length, 'atrasada', 'atrasadas')].filter(Boolean).join(' y ') : 'Hoy no tienes nada pendiente';
   return {vacia: !hoy.length && !tarde.length, asunto: asunto + ' · ' + titulo,
-    texto: [hoy.length ? 'HOY\n' + hoy.slice(0, T).map(t => '- ' + (t.h ? t.h + ' ' : '') + t.n).join('\n') : 'Hoy no tienes tareas.', tarde.length && 'ATRASADAS\n' + tarde.slice(0, T).map(t => '- ' + t.n + ' (' + corta(t.d) + ')').join('\n'), 'Abrir Textocalendar: ' + SITIO, 'Para cambiar la hora o apagarlo: Perfil, Correo diario.'].filter(Boolean).join('\n\n'),
+    texto: [hoy.length ? 'HOY\n' + hoy.slice(0, T).map(t => '- ' + (t.h ? t.h + ' ' : '') + t.n + (t.de ? ' [' + t.de + ']' : '')).join('\n') : 'Hoy no tienes tareas.', tarde.length && 'ATRASADAS\n' + tarde.slice(0, T).map(t => '- ' + t.n + ' (' + corta(t.d) + ')' + (t.de ? ' [' + t.de + ']' : '')).join('\n'), 'Abrir Textocalendar: ' + SITIO, 'Para cambiar la hora o apagarlo: Perfil, Correo diario.'].filter(Boolean).join('\n\n'),
     html: '<div style="background:#eef3f8;padding:24px 12px;font-family:Arial,sans-serif;color:#1c2b4a"><div style="max-width:500px;margin:auto;background:#fff;border:2px solid #1c2b4a;border-radius:12px;padding:22px"><table role="presentation"><tr><td><img src="' + SITIO + 'westie.png" width="52" height="74" alt=""></td><td style="padding-left:14px"><b style="font-size:20px">¡Guau! Esta es tu agenda</b><br><span style="color:#50628a">' + titulo + '</span></td></tr></table>'
       + '<h3 style="margin:20px 0 4px">Hoy' + (hoy.length ? ' (' + hoy.length + ')' : '') + '</h3>' + (hoy.length ? lista(hoy, t => fila(t.h || 'Sin hora', t)) : '<p>No tienes tareas para hoy.</p>')
       + (tarde.length ? '<h3 style="margin:20px 0 4px;color:#b52a2a">Atrasadas (' + tarde.length + ')</h3>' + lista(tarde, t => fila(corta(t.d), t)) : '')

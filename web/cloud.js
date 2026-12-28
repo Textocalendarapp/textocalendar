@@ -96,7 +96,7 @@ function listen() {
   const boot = () => {
     if (booted || KINDS.some(k => !first[k])) return; const cached = !first.meta.empty; if (!cached && KINDS.some(k => first[k].metadata.fromCache)) return;
     clearTimeout(slow); for (const k of KINDS) held[k].forEach(s => receive(k, s)); booted = true; screen('app'); app.ready(); status(); if (!shadow.meta.settings) flush();
-    projects = makeProjects({db, me, token: () => user.getIdToken(), mailUrl: cfg.mailUrl || '', app}); projects.start(); if (code) { history.replaceState(null, '', location.pathname); projects.arrive(code); code = ''; }
+    projects = makeProjects({db, me, token: () => user.getIdToken(), mailUrl: cfg.mailUrl || '', app, changed: () => { clearTimeout(boardT); boardT = setTimeout(syncDaily, 2500); }}); projects.start(); if (code) { history.replaceState(null, '', location.pathname); projects.arrive(code); code = ''; }
   };
   for (const k of KINDS) stops.push(onSnapshot(collection(db, 'users', user.uid, k), {includeMetadataChanges: true}, s => { first[k] = s; if (booted) receive(k, s); else { held[k].push(s); boot(); } }, e => { if (leaving) return; clearTimeout(slow); if (booted) app.warn('Se cortó la conexión con tu cuenta. Recarga la página.'); else { $('l-wait').textContent = 'No se pudo abrir tu agenda. Recarga la página.'; console.error(e.code); } }));
 }
@@ -115,15 +115,24 @@ async function askMail(q) {
 }
 const daily = {
   get: async () => { let d; try { d = await getDocFromServer(mine()); } catch (e) { if (e.code === 'permission-denied') return {on: false, h: 7}; throw e; } return d.exists() ? {on: true, h: d.data().h} : {on: false, h: 7}; },
-  on: async h => { const {r} = await askMail('lector'); await setDoc(mine(), {r, h, z: Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Bogota', e: user.email.toLowerCase(), u: serverTimestamp()}); },
-  off: () => deleteDoc(mine()), now: () => askMail('ahora')
+  on: async h => { const {r} = await askMail('lector'), base = {r, h, z: Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Bogota', e: user.email.toLowerCase(), u: serverTimestamp()}; try { const p = projects.boards(); await projects.lend(r, Object.keys(p)); await setDoc(mine(), {...base, p}); } catch (e) { if (e.code !== 'permission-denied') throw e; await setDoc(mine(), base); } },
+  off: async () => { const d = await getDocFromServer(mine()); if (d.exists() && projects) await projects.unlend(d.data().r, Object.keys(d.data().p || {})); await deleteDoc(mine()); }, now: () => askMail('ahora')
 };
+// Si entro o salgo de un proyecto, o cambia de nombre, el correo diario se entera
+let boardT = 0;
+async function syncDaily() {
+  if (!cfg.mailUrl || leaving || !projects || !projects.settled()) return;
+  try {
+    const d = await getDocFromServer(mine()); if (!d.exists()) return; const x = d.data(), p = projects.boards(), flat = o => JSON.stringify(Object.keys(o).sort().map(k => [k, o[k].o, o[k].c, o[k].n]));
+    if (x.p && flat(p) === flat(x.p)) return; await projects.lend(x.r, Object.keys(p).filter(k => !x.p || !x.p[k])); await setDoc(mine(), {r: x.r, h: x.h, z: x.z, e: x.e, p, u: serverTimestamp()});
+  } catch (e) { console.warn('correo diario', e.code || e.message); }
+}
 async function erase(pass) {
   if (user.providerData.some(p => p.providerId === 'google.com')) await reauthenticateWithPopup(user, new GoogleAuthProvider());
   else await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, pass));
   if (projects) await projects.leaveAll();
   leaving = true; clearTimeout(timer);
-  try { for (const k of KINDS) { const s = await getDocsFromServer(collection(db, 'users', user.uid, k)); for (let i = 0; i < s.docs.length; i += 400) { const b = writeBatch(db); s.docs.slice(i, i + 400).forEach(d => b.delete(d.ref)); await b.commit(); } } await deleteDoc(mine()).catch(() => {}); await deleteUser(user); }
+  try { for (const k of KINDS) { const s = await getDocsFromServer(collection(db, 'users', user.uid, k)); for (let i = 0; i < s.docs.length; i += 400) { const b = writeBatch(db); s.docs.slice(i, i + 400).forEach(d => b.delete(d.ref)); await b.commit(); } } await daily.off().catch(() => {}); await deleteUser(user); }
   catch (e) { leaving = false; throw e; }
   await wipe(); location.reload();
 }
@@ -132,7 +141,7 @@ const me = () => user ? {uid: user.uid, name: user.displayName || '', email: use
 async function newPass(old, p) { const no = badPass(p, user.email); if (no) throw new Error(no); await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, old)); await updatePassword(user, p); }
 const refresh = async () => { await user.reload(); await user.getIdToken(true); return user.emailVerified; };
 
-window.TC = {save, me, readPhoto, readInk, readPage, thin, warmUp, daily: cfg.mailUrl ? {get: plain(daily.get), on: plain(daily.on), off: plain(daily.off), now: plain(daily.now)} : null, projects: {view: () => projects ? projects.view() : [], title: () => projects && projects.title(), home: () => projects && projects.home(), pending: () => projects ? projects.pendingCount() : 0}, out: f => out(f), erase: plain(erase), newPass: plain(newPass), reset: plain(() => sendPasswordResetEmail(auth, user.email)), verify: plain(() => sendEmailVerification(user)), refresh: plain(refresh), named: n => updateProfile(user, {displayName: n}).catch(() => {}), attach(a) { app = a; begin(); }};
+window.TC = {save, me, readPhoto, readInk, readPage, thin, warmUp, daily: cfg.mailUrl ? {get: plain(daily.get), on: plain(daily.on), off: plain(daily.off), now: plain(daily.now)} : null, projects: {view: () => projects ? projects.view() : [], today: () => projects ? projects.mineToday() : [], count: () => projects ? projects.dueCount() : 0, title: () => projects && projects.title(), home: () => projects && projects.home(), pending: () => projects ? projects.pendingCount() : 0}, out: f => out(f), erase: plain(erase), newPass: plain(newPass), reset: plain(() => sendPasswordResetEmail(auth, user.email)), verify: plain(() => sendEmailVerification(user)), refresh: plain(refresh), named: n => updateProfile(user, {displayName: n}).catch(() => {}), attach(a) { app = a; begin(); }};
 function begin() {
   if (window.top !== window.self) { screen('wait'); $('l-wait').textContent = 'Abre Textocalendar en su propia pestaña para entrar.'; return; }
   if (!cfg.apiKey) { screen('wait'); $('l-wait').textContent = 'Falta conectar el proyecto de Firebase en config.js.'; return; }
