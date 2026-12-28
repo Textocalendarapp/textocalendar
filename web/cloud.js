@@ -1,7 +1,7 @@
 // Cuentas y guardado en la nube. Lo usa index.html a través de window.TC.
 import {initializeApp} from 'firebase/app';
 import {initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, browserSessionPersistence, browserPopupRedirectResolver, connectAuthEmulator, onAuthStateChanged, GoogleAuthProvider, EmailAuthProvider, signInWithPopup, reauthenticateWithPopup, reauthenticateWithCredential, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendEmailVerification, sendPasswordResetEmail, setPersistence, signOut, deleteUser, updatePassword, updateProfile} from 'firebase/auth';
-import {initializeFirestore, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache, connectFirestoreEmulator, collection, doc, onSnapshot, writeBatch, getDocsFromServer, serverTimestamp, waitForPendingWrites, terminate, clearIndexedDbPersistence} from 'firebase/firestore';
+import {initializeFirestore, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache, connectFirestoreEmulator, collection, doc, onSnapshot, writeBatch, getDocFromServer, getDocsFromServer, setDoc, deleteDoc, serverTimestamp, waitForPendingWrites, terminate, clearIndexedDbPersistence} from 'firebase/firestore';
 
 import {makeProjects} from './projects.js';
 import {readPhoto, readInk, readPage, thin, warmUp} from './foto.js';
@@ -107,12 +107,23 @@ async function out(force) {
   flush(); const ok = await Promise.race([waitForPendingWrites(db).then(() => true, () => false), new Promise(r => setTimeout(() => r(false), 4000))]);
   if (!ok && !force) return false; leaving = true; app.forget(); await wipe(); await signOut(auth); location.reload(); return true;
 }
+// ---------- correo diario ----------
+const mine = () => doc(db, 'diario', user.uid);
+async function askMail(q) {
+  let j; try { const r = await fetch(cfg.mailUrl, {method: 'POST', body: JSON.stringify({q, t: await user.getIdToken(true)})}); j = await r.json(); } catch (e) { throw new Error('No hay conexión con el correo. Intenta de nuevo en un momento.'); }
+  if (!j.ok || q === 'lector' && !j.r) throw new Error(j.error === 'Pedido incompleto' || j.ok ? 'El servicio de correo todavía no está actualizado.' : j.error || 'El correo no respondió.'); return j;
+}
+const daily = {
+  get: async () => { let d; try { d = await getDocFromServer(mine()); } catch (e) { if (e.code === 'permission-denied') return {on: false, h: 7}; throw e; } return d.exists() ? {on: true, h: d.data().h} : {on: false, h: 7}; },
+  on: async h => { const {r} = await askMail('lector'); await setDoc(mine(), {r, h, z: Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Bogota', e: user.email.toLowerCase(), u: serverTimestamp()}); },
+  off: () => deleteDoc(mine()), now: () => askMail('ahora')
+};
 async function erase(pass) {
   if (user.providerData.some(p => p.providerId === 'google.com')) await reauthenticateWithPopup(user, new GoogleAuthProvider());
   else await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, pass));
   if (projects) await projects.leaveAll();
   leaving = true; clearTimeout(timer);
-  try { for (const k of KINDS) { const s = await getDocsFromServer(collection(db, 'users', user.uid, k)); for (let i = 0; i < s.docs.length; i += 400) { const b = writeBatch(db); s.docs.slice(i, i + 400).forEach(d => b.delete(d.ref)); await b.commit(); } } await deleteUser(user); }
+  try { for (const k of KINDS) { const s = await getDocsFromServer(collection(db, 'users', user.uid, k)); for (let i = 0; i < s.docs.length; i += 400) { const b = writeBatch(db); s.docs.slice(i, i + 400).forEach(d => b.delete(d.ref)); await b.commit(); } } await deleteDoc(mine()).catch(() => {}); await deleteUser(user); }
   catch (e) { leaving = false; throw e; }
   await wipe(); location.reload();
 }
@@ -121,7 +132,7 @@ const me = () => user ? {uid: user.uid, name: user.displayName || '', email: use
 async function newPass(old, p) { const no = badPass(p, user.email); if (no) throw new Error(no); await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, old)); await updatePassword(user, p); }
 const refresh = async () => { await user.reload(); await user.getIdToken(true); return user.emailVerified; };
 
-window.TC = {save, me, readPhoto, readInk, readPage, thin, warmUp, projects: {view: () => projects ? projects.view() : [], title: () => projects && projects.title(), home: () => projects && projects.home(), pending: () => projects ? projects.pendingCount() : 0}, out: f => out(f), erase: plain(erase), newPass: plain(newPass), reset: plain(() => sendPasswordResetEmail(auth, user.email)), verify: plain(() => sendEmailVerification(user)), refresh: plain(refresh), named: n => updateProfile(user, {displayName: n}).catch(() => {}), attach(a) { app = a; begin(); }};
+window.TC = {save, me, readPhoto, readInk, readPage, thin, warmUp, daily: cfg.mailUrl ? {get: plain(daily.get), on: plain(daily.on), off: plain(daily.off), now: plain(daily.now)} : null, projects: {view: () => projects ? projects.view() : [], title: () => projects && projects.title(), home: () => projects && projects.home(), pending: () => projects ? projects.pendingCount() : 0}, out: f => out(f), erase: plain(erase), newPass: plain(newPass), reset: plain(() => sendPasswordResetEmail(auth, user.email)), verify: plain(() => sendEmailVerification(user)), refresh: plain(refresh), named: n => updateProfile(user, {displayName: n}).catch(() => {}), attach(a) { app = a; begin(); }};
 function begin() {
   if (window.top !== window.self) { screen('wait'); $('l-wait').textContent = 'Abre Textocalendar en su propia pestaña para entrar.'; return; }
   if (!cfg.apiKey) { screen('wait'); $('l-wait').textContent = 'Falta conectar el proyecto de Firebase en config.js.'; return; }
