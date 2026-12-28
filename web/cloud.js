@@ -1,7 +1,7 @@
 // Cuentas y guardado en la nube. Lo usa index.html a través de window.TC.
 import {initializeApp} from 'firebase/app';
 import {initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, browserSessionPersistence, browserPopupRedirectResolver, connectAuthEmulator, onAuthStateChanged, GoogleAuthProvider, EmailAuthProvider, signInWithPopup, reauthenticateWithPopup, reauthenticateWithCredential, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendEmailVerification, sendPasswordResetEmail, setPersistence, signOut, deleteUser, updatePassword, updateProfile} from 'firebase/auth';
-import {initializeFirestore, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache, connectFirestoreEmulator, collection, doc, onSnapshot, writeBatch, getDocFromServer, getDocsFromServer, setDoc, deleteDoc, serverTimestamp, waitForPendingWrites, terminate, clearIndexedDbPersistence} from 'firebase/firestore';
+import {initializeFirestore, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache, connectFirestoreEmulator, collection, doc, onSnapshot, writeBatch, getDocFromServer, getDocsFromServer, setDoc, updateDoc, deleteField, deleteDoc, serverTimestamp, waitForPendingWrites, terminate, clearIndexedDbPersistence} from 'firebase/firestore';
 
 import {makeProjects} from './projects.js';
 import {readPhoto, readInk, readPage, thin, warmUp} from './foto.js';
@@ -59,13 +59,13 @@ async function forgot() {
 
 /* ---------- guardar y recibir ---------- */
 const pack = () => {
-  const {tasks, pages, secs, contacts, dayStart, noLunch, phone, name, photo} = app.data;
-  return {meta: {settings: JSON.stringify({secs, contacts, dayStart, noLunch: !!noLunch, phone, name, photo})}, tasks: Object.fromEntries(tasks.map(t => [t.id, JSON.stringify(t)])), pages: Object.fromEntries(pages.map(p => [p.id, JSON.stringify(p)]))};
+  const {tasks, pages, secs, contacts, dayStart, dayEnd, noLunch, phone, name, photo, ritmo, curso} = app.data;
+  return {meta: {settings: JSON.stringify({secs, contacts, dayStart, noLunch: !!noLunch, phone, name, photo, dayEnd, ritmo, curso})}, tasks: Object.fromEntries(tasks.map(t => [t.id, JSON.stringify(t)])), pages: Object.fromEntries(pages.map(p => [p.id, JSON.stringify(p)]))};
 };
 // Nunca espera más de 5 segundos. Mientras se escribe a mano (slow) sube cada 8, porque cada trazo ya quedó en el aparato
 let since = 0;
 function save(slow) { if (!booted || leaving) return; if (slow === true) { if (!timer) timer = setTimeout(flush, 8000); return; } since ||= Date.now(); clearTimeout(timer); timer = setTimeout(flush, Math.max(0, Math.min(700, since + 5000 - Date.now()))); }
-function flush() {
+function flush() { pushSoon();
   clearTimeout(timer); timer = since = 0; if (!booted || leaving) return;
   const now = pack(), ops = []; tooBig = false;
   for (const k of KINDS) {
@@ -88,7 +88,7 @@ function receive(k, snap) {
     const j = c.doc.data().j; if (j === raw[k][id]) continue; raw[k][id] = j; if (dirty) continue;
     let o; try { o = JSON.parse(j); } catch (e) { continue; } const got = app.put(k, id, o); shadow[k][id] = k === 'meta' ? pack().meta.settings : got ? JSON.stringify(got) : j; changed = true;
   }
-  if (changed && booted) app.quiet();
+  if (changed && booted) { app.quiet(); pushSoon(); }
 }
 function listen() {
   screen('wait'); const first = {}, held = {meta: [], tasks: [], pages: []};
@@ -96,7 +96,7 @@ function listen() {
   const boot = () => {
     if (booted || KINDS.some(k => !first[k])) return; const cached = !first.meta.empty; if (!cached && KINDS.some(k => first[k].metadata.fromCache)) return;
     clearTimeout(slow); for (const k of KINDS) held[k].forEach(s => receive(k, s)); booted = true; screen('app'); app.ready(); status(); if (!shadow.meta.settings) flush();
-    projects = makeProjects({db, me, token: () => user.getIdToken(), mailUrl: cfg.mailUrl || '', app, changed: () => { clearTimeout(boardT); boardT = setTimeout(syncDaily, 2500); }}); projects.start(); if (code) { history.replaceState(null, '', location.pathname); projects.arrive(code); code = ''; }
+    projects = makeProjects({db, me, token: () => user.getIdToken(), mailUrl: cfg.mailUrl || '', app, changed: items => { pushSoon(); if (items) return; clearTimeout(boardT); boardT = setTimeout(syncDaily, 2500); }}); pushStart(); projects.start(); if (code) { history.replaceState(null, '', location.pathname); projects.arrive(code); code = ''; }
   };
   for (const k of KINDS) stops.push(onSnapshot(collection(db, 'users', user.uid, k), {includeMetadataChanges: true}, s => { first[k] = s; if (booted) receive(k, s); else { held[k].push(s); boot(); } }, e => { if (leaving) return; clearTimeout(slow); if (booted) app.warn('Se cortó la conexión con tu cuenta. Recarga la página.'); else { $('l-wait').textContent = 'No se pudo abrir tu agenda. Recarga la página.'; console.error(e.code); } }));
 }
@@ -105,7 +105,7 @@ function listen() {
 const wipe = async () => { stops.forEach(f => f()); stops = []; try { await terminate(db); await clearIndexedDbPersistence(db); } catch (e) {} };
 async function out(force) {
   flush(); const ok = await Promise.race([waitForPendingWrites(db).then(() => true, () => false), new Promise(r => setTimeout(() => r(false), 4000))]);
-  if (!ok && !force) return false; leaving = true; app.forget(); await wipe(); await signOut(auth); location.reload(); return true;
+  if (!ok && !force) return false; if (ok && pushR) await Promise.race([unhook().catch(() => {}), new Promise(r => setTimeout(r, 4000))]); leaving = true; app.forget(); await wipe(); await signOut(auth); location.reload(); return true;
 }
 // ---------- correo diario ----------
 const mine = () => doc(db, 'diario', user.uid);
@@ -114,9 +114,9 @@ async function askMail(q) {
   if (!j.ok || q === 'lector' && !j.r) throw new Error(j.error === 'Pedido incompleto' || j.ok ? 'El servicio de correo todavía no está actualizado.' : j.error || 'El correo no respondió.'); return j;
 }
 const daily = {
-  get: async () => { let d; try { d = await getDocFromServer(mine()); } catch (e) { if (e.code === 'permission-denied') return {on: false, h: 7}; throw e; } return d.exists() ? {on: true, h: d.data().h} : {on: false, h: 7}; },
-  on: async h => { const {r} = await askMail('lector'), base = {r, h, z: Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Bogota', e: user.email.toLowerCase(), u: serverTimestamp()}; try { const p = projects.boards(); await projects.lend(r, Object.keys(p)); await setDoc(mine(), {...base, p}); } catch (e) { if (e.code !== 'permission-denied') throw e; await setDoc(mine(), base); } },
-  off: async () => { const d = await getDocFromServer(mine()); if (d.exists() && projects) await projects.unlend(d.data().r, Object.keys(d.data().p || {})); await deleteDoc(mine()); }, now: () => askMail('ahora')
+  get: async () => { let d; try { d = await getDocFromServer(mine()); } catch (e) { if (e.code === 'permission-denied') return {on: false, h: 7}; throw e; } return d.exists() ? {on: d.data().m !== false, h: d.data().h} : {on: false, h: 7}; },
+  on: async h => { const {r} = await askMail('lector'), base = {r, h, z: Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Bogota', e: user.email.toLowerCase(), u: serverTimestamp()}; try { const p = projects.boards(); await projects.lend(r, Object.keys(p)); const old = await getDocFromServer(mine()); await setDoc(mine(), {...base, p, ...(old.exists() && 'm' in old.data() ? {m: true} : {})}, {merge: true}); } catch (e) { if (e.code !== 'permission-denied') throw e; await setDoc(mine(), base); } },
+  off: async all => { const d = await getDocFromServer(mine()); if (all !== true && d.exists() && 'm' in d.data() && await devices(d.data().r)) return setDoc(mine(), {m: false, u: serverTimestamp()}, {merge: true}); if (d.exists() && projects) await projects.unlend(d.data().r, Object.keys(d.data().p || {})); await deleteDoc(mine()); }, now: () => askMail('ahora')
 };
 // Si entro o salgo de un proyecto, o cambia de nombre, el correo diario se entera
 let boardT = 0;
@@ -124,15 +124,66 @@ async function syncDaily() {
   if (!cfg.mailUrl || leaving || !projects || !projects.settled()) return;
   try {
     const d = await getDocFromServer(mine()); if (!d.exists()) return; const x = d.data(), p = projects.boards(), flat = o => JSON.stringify(Object.keys(o).sort().map(k => [k, o[k].o, o[k].c, o[k].n]));
-    if (x.p && flat(p) === flat(x.p)) return; await projects.lend(x.r, Object.keys(p).filter(k => !x.p || !x.p[k])); await setDoc(mine(), {r: x.r, h: x.h, z: x.z, e: x.e, p, u: serverTimestamp()});
+    if (x.p && flat(p) === flat(x.p)) return; await projects.lend(x.r, Object.keys(p).filter(k => !x.p || !x.p[k])); await setDoc(mine(), {p, u: serverTimestamp()}, {mergeFields: ['p', 'u']});
   } catch (e) { console.warn('correo diario', e.code || e.message); }
+}
+// ---------- notificaciones en el teléfono ----------
+const box = r => doc(db, 'avisos', r, 'gente', user.uid), SETUP = 'Falta publicar los permisos nuevos en Firebase.';
+const canPush = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const engine = () => navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready);
+const mySub = async () => { if (!canPush()) return null; const g = await navigator.serviceWorker.getRegistration(); return g ? g.pushManager.getSubscription() : null; };
+const tag = async s => 'd' + [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s.endpoint)))].slice(0, 12).map(n => n.toString(16).padStart(2, '0')).join('');
+const b64 = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''), raw64 = t => Uint8Array.from(atob(t.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+const card = s => ({e: s.endpoint, p: b64(s.getKey('p256dh')), a: b64(s.getKey('auth'))});
+const devices = async r => { try { const d = await getDocFromServer(box(r)); return d.exists() ? Object.keys(d.data().s || {}).length : 0; } catch (e) { return 0; } };
+let pushR = '', lead = 10, pushT = 0, known = null, keyP = null;
+const key = () => keyP ||= askMail('clave').then(j => { if (!j.k) throw new Error('El servicio de correo todavía no está actualizado.'); return j; }).catch(e => { keyP = null; throw e; });
+const denied = e => { throw e.code === 'permission-denied' ? new Error(SETUP) : e; };
+async function pushGet() {
+  const s = await mySub(), d = await getDocFromServer(mine()).catch(e => { if (e.code === 'permission-denied') return null; throw e; }), x = d && d.exists() ? d.data() : {}, o = {can: canPush(), blocked: canPush() && Notification.permission === 'denied', a: x.a ?? 10, b: x.b !== false, h: x.h ?? 7, n: 0, here: false};
+  if (x.r) { const g = await getDocFromServer(box(x.r)).catch(() => null), l = g && g.exists() ? g.data().s || {} : {}; o.n = Object.keys(l).length; o.here = !!s && (await tag(s)) in l; } if (o.can && user.emailVerified) key().catch(() => {}); return o;
+}
+async function pushOn(o) {
+  // El permiso se pide de primero: Safari solo lo acepta justo después del toque
+  if (await Notification.requestPermission() !== 'granted') throw new Error('No diste permiso para las notificaciones. Puedes darlo en los ajustes de tu aparato.');
+  const {r, k} = await key(), g = await engine(); let s = await g.pushManager.getSubscription();
+  if (s && s.options && s.options.applicationServerKey && b64(s.options.applicationServerKey) !== k) { await s.unsubscribe(); s = null; }
+  if (!s) try { s = await g.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: raw64(k)}); } catch (e) { throw new Error('Este aparato no pudo encender las notificaciones. Cierra la app, ábrela otra vez e intenta de nuevo.'); }
+  const d = await getDocFromServer(mine()).catch(denied), x = d.exists() ? d.data() : null, p = projects.boards(), id = await tag(s);
+  await projects.lend(r, Object.keys(p)).catch(denied);
+  await setDoc(mine(), {r, h: o.h, z: Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Bogota', e: user.email.toLowerCase(), p, m: x ? x.m !== false : false, b: x ? x.b !== false : true, a: x && x.a !== undefined ? x.a : o.a, u: serverTimestamp()}).catch(denied);
+  await setDoc(box(r), {s: {[id]: card(s)}, u: serverTimestamp()}, {merge: true}).catch(denied); try { localStorage.setItem('tc-aparato', id); } catch (e) {}
+  pushR = r; lead = x && x.a !== undefined ? x.a : o.a; known = null; await pushSync(); return {here: true, n: await devices(r), b: x ? x.b !== false : true, a: lead};
+}
+async function unhook() { // quita este aparato
+  const s = await mySub(); let id = s ? await tag(s) : ''; try { id ||= localStorage.getItem('tc-aparato') || ''; localStorage.removeItem('tc-aparato'); } catch (e) {}
+  if (pushR && id) await updateDoc(box(pushR), {['s.' + id]: deleteField(), u: serverTimestamp()}).catch(() => {}); if (s) await s.unsubscribe().catch(() => {}); return pushR ? devices(pushR) : 0;
+}
+async function pushOff() { const n = await unhook(); if (!n && pushR) { const d = await getDocFromServer(mine()); if (d.exists() && d.data().m === false) await daily.off(true); await deleteDoc(box(pushR)).catch(() => {}); pushR = ''; } return {here: false, n}; }
+const pushSet = async v => { await setDoc(mine(), {...v, u: serverTimestamp()}, {merge: true}).catch(denied); if (v.a !== undefined) { lead = v.a; known = []; await pushSync(); } };
+function pushSoon() { if (!pushR || leaving) return; clearTimeout(pushT); pushT = setTimeout(() => pushSync().catch(e => console.warn('avisos', e.code || e.message)), 3500); }
+// Deja en la nube los próximos avisos. El servicio de Textocalendar los envía a su hora
+async function pushSync() {
+  if (!pushR || !projects || leaving) return; if (!projects.settled()) return pushSoon();
+  if (!known) { const d = await getDocFromServer(box(pushR)); try { known = JSON.parse(d.data().l || '[]'); } catch (e) { known = []; } }
+  const l = app.reminders(lead, known), j = JSON.stringify(l); if (j === JSON.stringify(known) && l.length) return;
+  await setDoc(box(pushR), {l: j, n: (l.find(o => o.t > Date.now() - 6e5) || {t: 0}).t, u: serverTimestamp()}, {merge: true}); known = l;
+}
+async function pushStart() {
+  if (!cfg.mailUrl) return; try {
+    const d = await getDocFromServer(mine()); if (!d.exists() || d.data().b === undefined) return; const x = d.data(), g = await getDocFromServer(box(x.r)); if (!g.exists() || !Object.keys(g.data().s || {}).length) return;
+    pushR = x.r; lead = x.a ?? 10; pushSoon();
+    // El aparato a veces cambia de dirección: se actualiza al abrir
+    let id = ''; try { id = localStorage.getItem('tc-aparato') || ''; } catch (e) {} if (!id) return; const s = await mySub(); if (s) engine().catch(() => {}); if (!s || await tag(s) === id && id in g.data().s) return;
+    const now = await tag(s); await setDoc(box(x.r), {s: {[now]: card(s)}, u: serverTimestamp()}, {merge: true}); if (now !== id) { await updateDoc(box(x.r), {['s.' + id]: deleteField(), u: serverTimestamp()}); localStorage.setItem('tc-aparato', now); }
+  } catch (e) { console.warn('avisos', e.code || e.message); }
 }
 async function erase(pass) {
   if (user.providerData.some(p => p.providerId === 'google.com')) await reauthenticateWithPopup(user, new GoogleAuthProvider());
   else await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, pass));
   if (projects) await projects.leaveAll();
   leaving = true; clearTimeout(timer);
-  try { for (const k of KINDS) { const s = await getDocsFromServer(collection(db, 'users', user.uid, k)); for (let i = 0; i < s.docs.length; i += 400) { const b = writeBatch(db); s.docs.slice(i, i + 400).forEach(d => b.delete(d.ref)); await b.commit(); } } await daily.off().catch(() => {}); await deleteUser(user); }
+  try { for (const k of KINDS) { const s = await getDocsFromServer(collection(db, 'users', user.uid, k)); for (let i = 0; i < s.docs.length; i += 400) { const b = writeBatch(db); s.docs.slice(i, i + 400).forEach(d => b.delete(d.ref)); await b.commit(); } } await unhook().catch(() => {}); if (pushR) await deleteDoc(box(pushR)).catch(() => {}); await daily.off(true).catch(() => {}); await deleteUser(user); }
   catch (e) { leaving = false; throw e; }
   await wipe(); location.reload();
 }
@@ -141,7 +192,7 @@ const me = () => user ? {uid: user.uid, name: user.displayName || '', email: use
 async function newPass(old, p) { const no = badPass(p, user.email); if (no) throw new Error(no); await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, old)); await updatePassword(user, p); }
 const refresh = async () => { await user.reload(); await user.getIdToken(true); return user.emailVerified; };
 
-window.TC = {save, me, readPhoto, readInk, readPage, thin, warmUp, daily: cfg.mailUrl ? {get: plain(daily.get), on: plain(daily.on), off: plain(daily.off), now: plain(daily.now)} : null, projects: {view: () => projects ? projects.view() : [], today: () => projects ? projects.mineToday() : [], count: () => projects ? projects.dueCount() : 0, title: () => projects && projects.title(), home: () => projects && projects.home(), pending: () => projects ? projects.pendingCount() : 0}, out: f => out(f), erase: plain(erase), newPass: plain(newPass), reset: plain(() => sendPasswordResetEmail(auth, user.email)), verify: plain(() => sendEmailVerification(user)), refresh: plain(refresh), named: n => updateProfile(user, {displayName: n}).catch(() => {}), attach(a) { app = a; begin(); }};
+window.TC = {push: cfg.mailUrl ? {get: plain(pushGet), on: plain(pushOn), off: plain(pushOff), set: plain(pushSet), test: plain(() => askMail('prueba'))} : null, save, me, readPhoto, readInk, readPage, thin, warmUp, daily: cfg.mailUrl ? {get: plain(daily.get), on: plain(daily.on), off: plain(daily.off), now: plain(daily.now)} : null, projects: {view: () => projects ? projects.view() : [], todo: () => projects ? projects.todo() : [], mark: (t, s) => projects.mark(t, s), visit: t => projects.visit(t), title: () => projects && projects.title(), home: () => projects && projects.home(), pending: () => projects ? projects.pendingCount() : 0}, out: f => out(f), erase: plain(erase), newPass: plain(newPass), reset: plain(() => sendPasswordResetEmail(auth, user.email)), verify: plain(() => sendEmailVerification(user)), refresh: plain(refresh), named: n => updateProfile(user, {displayName: n}).catch(() => {}), attach(a) { app = a; begin(); }};
 function begin() {
   if (window.top !== window.self) { screen('wait'); $('l-wait').textContent = 'Abre Textocalendar en su propia pestaña para entrar.'; return; }
   if (!cfg.apiKey) { screen('wait'); $('l-wait').textContent = 'Falta conectar el proyecto de Firebase en config.js.'; return; }

@@ -28,10 +28,26 @@ service cloud.firestore {
     }
 
     // ---------- Correo diario: cada quien lo enciende, elige la hora y lo apaga ----------
+    // Notificaciones: cada persona deja aquí sus aparatos (s) y sus próximos avisos (l, n) para el servicio {r}
+    match /avisos/{r}/gente/{uid} {
+      function valid() {
+        let d = request.resource.data;
+        return d.keys().hasOnly(['s', 'l', 'n', 'u']) && (!('s' in d) || (d.s is map && d.s.size() <= 10)) && (!('l' in d) || (d.l is string && d.l.size() <= 40000)) && (!('n' in d) || d.n is int);
+      }
+      allow get, delete: if signed() && me() == uid;
+      allow read: if signed() && me() == r;
+      allow create, update: if verified() && me() == uid && me() != r && valid() && request.resource.data.u == request.time;
+      // El servicio solo anota lo que ya envió y quita aparatos que ya no existen
+      allow update: if signed() && me() == r && valid() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['n', 'l', 's'])
+        && request.resource.data.s.diff(resource.data.s).addedKeys().size() == 0 && request.resource.data.s.diff(resource.data.s).changedKeys().size() == 0;
+    }
     match /diario/{uid} {
       function valid() {
         let d = request.resource.data;
-        return d.keys().hasOnly(['r', 'h', 'z', 'e', 'u', 'p']) && (!('p' in d) || (d.p is map && d.p.size() <= 80)) && d.keys().hasAll(['r', 'h', 'z', 'e', 'u'])
+        return d.keys().hasOnly(['r', 'h', 'z', 'e', 'u', 'p', 'm', 'b', 'a'])
+          // m: correo diario; b: resumen en el teléfono; a: minutos de anticipación
+          && (!('m' in d) || d.m is bool) && (!('b' in d) || d.b is bool) && (!('a' in d) || (d.a is int && d.a >= 0 && d.a <= 120))
+          && (!('p' in d) || (d.p is map && d.p.size() <= 80)) && d.keys().hasAll(['r', 'h', 'z', 'e', 'u'])
           && d.r is string && d.r.size() >= 10 && d.r.size() <= 128 && d.r != uid
           && d.h is int && d.h >= 0 && d.h <= 23
           && d.z is string && d.z.size() <= 60 && d.z.matches('[A-Za-z0-9_+/-]+')
@@ -135,12 +151,16 @@ service cloud.firestore {
         match /items/{i} {
           function sees() { return signed() && (me() in project(o, p).viewers || lead(o)); }
           function valid(d) {
-            return d.keys().hasOnly(['t', 'g', 's', 'w', 'd', 'n', 'o', 'by', 'at']) && d.t is string && d.t.size() > 0 && d.t.size() <= 200 && d.s in [0, 1, 2, 3]
+            return d.keys().hasOnly(['t', 'g', 's', 'w', 'd', 'n', 'o', 'by', 'at', 'ws', 'we', 'pr'])
+              // ws: todas las personas responsables; we: correos invitados que aún no entran; pr: prioridad
+              && (!('ws' in d) || (d.ws is list && d.ws.size() <= 20)) && (!('we' in d) || (d.we is list && d.we.size() <= 20)) && (!('pr' in d) || d.pr in [0, 1, 2]) && d.t is string && d.t.size() > 0 && d.t.size() <= 200 && d.s in [0, 1, 2, 3]
               && d.w is string && d.d is string && d.d.size() <= 10 && d.n is string && d.n.size() <= 3000 && d.g is string && d.o is number && d.at == request.time;
           }
           allow read: if sees();
           // El correo diario lee solo las tareas asignadas a quien le dio permiso y sigue en el proyecto
           allow list: if signed() && resource.data.w in get(/databases/$(db)/documents/orgs/$(o)/projects/$(p)/lector/$(me())).data.v && resource.data.w in project(o, p).viewers;
+          function lent() { let v = get(/databases/$(db)/documents/orgs/$(o)/projects/$(p)/lector/$(me())).data.v; return v.removeAll(v.removeAll(project(o, p).viewers)); }
+          allow list: if signed() && resource.data.ws.hasAny(lent());
           allow create: if sees() && valid(request.resource.data) && request.resource.data.by == me();
           allow update: if sees() && valid(request.resource.data) && request.resource.data.by == resource.data.by;
           allow delete: if sees() && (resource.data.by == me() || manages(o, project(o, p)));

@@ -1,4 +1,4 @@
-// Los correos de Textocalendar: invitaciones y agenda diaria. Se pega en script.google.com con la cuenta de la app.
+// Los correos y las notificaciones de Textocalendar: invitaciones, agenda diaria y avisos en el teléfono. Se pega en script.google.com con la cuenta de la app.
 // Invitaciones: solo las que ya existen y que creó quien lo pide. Agenda: solo a quien la encendió en su perfil.
 const CLAVE = 'AIzaSyCbvzdpfGcFrPa-_0vw3hxxAgGRE95lXRU', PROYECTO = 'textocalendar-9787e', SITIO = 'https://textocalendarapp.github.io/textocalendar/';
 const POR_PERSONA = 20; // correos por persona al día
@@ -60,18 +60,19 @@ function leer(ruta, cuerpo) {
   const r = UrlFetchApp.fetch(BASE + ruta, {method: cuerpo ? 'post' : 'get', headers: {Authorization: 'Bearer ' + lector().t}, muteHttpExceptions: true, ...(cuerpo ? {contentType: 'application/json', payload: JSON.stringify(cuerpo)} : {})});
   if (r.getResponseCode() !== 200) throw new Error('No pude leer las tareas (' + r.getResponseCode() + ')'); return JSON.parse(r.getContentText());
 }
-const persona = d => { const f = d.fields; return {id: d.name.split('/').pop(), h: +f.h.integerValue, z: f.z.stringValue, e: f.e.stringValue, p: Object.entries(((f.p || {}).mapValue || {}).fields || {}).map(([k, v]) => { const g = (v.mapValue || {}).fields || {}, s = q => (g[q] || {}).stringValue || ''; return {k: k, de: [s('o'), s('c'), s('n')].filter(Boolean).join(' › ')}; })}; };
+const persona = d => { const f = d.fields; return {id: d.name.split('/').pop(), h: +f.h.integerValue, z: f.z.stringValue, e: f.e.stringValue, m: !f.m || f.m.booleanValue !== false, b: !!(f.b && f.b.booleanValue), p: Object.entries(((f.p || {}).mapValue || {}).fields || {}).map(([k, v]) => { const g = (v.mapValue || {}).fields || {}, s = q => (g[q] || {}).stringValue || ''; return {k: k, de: [s('o'), s('c'), s('n')].filter(Boolean).join(' › ')}; })}; };
 const CABEZA = /^Inicio: (\d{4}-\d\d-\d\d)?(?: ?(\d\d:\d\d))? \| Fin: (\d{4}-\d\d-\d\d)?(?: ?(\d\d:\d\d))?(?:\n|$)/;
 // Las tareas de proyecto que tiene asignadas, cada una con su organización, comité o área y proyecto
 function deProyectos(p) {
   const l = [];
   for (const q of p.p.slice(0, 80)) {
     if (!/^[\w-]+\/[\w-]+$/.test(q.k)) continue; const [o, id] = q.k.split('/'); let r;
-    try { r = leer('/orgs/' + o + '/projects/' + id + ':runQuery', {structuredQuery: {from: [{collectionId: 'items'}], where: {fieldFilter: {field: {fieldPath: 'w'}, op: 'EQUAL', value: {stringValue: p.id}}}}}); }
-    catch (e) { if (/\(40[34]\)/.test(e.message)) continue; throw e; } // ya no está en ese proyecto
+    // Una persona responsable va en w; si son varias, en ws
+    const pide = (campo, op) => { try { return leer('/orgs/' + o + '/projects/' + id + ':runQuery', {structuredQuery: {from: [{collectionId: 'items'}], where: {fieldFilter: {field: {fieldPath: campo}, op: op, value: {stringValue: p.id}}}}}); } catch (e) { if (/\(40[34]\)/.test(e.message)) return []; throw e; } }; // ya no está en ese proyecto
+    r = pide('w', 'EQUAL').concat(pide('ws', 'ARRAY_CONTAINS')); const vistas = {};
     for (const x of r) {
-      if (!x.document) continue; const f = x.document.fields, d = f.d.stringValue || '', s = +f.s.integerValue, m = CABEZA.exec(f.n.stringValue || ''), si = m && (m[3] || '') === d; if (s === 3) continue;
-      const ini = si && m[1] || d, h = si && m[2], fin = si && m[4]; l.push({title: f.t.stringValue, start: ini, end: d, rem: h ? ini + 'T' + h : fin ? d + 'T' + fin : '', status: s === 1 ? 'En proceso' : 'Inicio', de: q.de});
+      if (!x.document || vistas[x.document.name]) continue; vistas[x.document.name] = 1; const f = x.document.fields; if (f.ws && !(f.ws.arrayValue.values || []).some(v => v.stringValue === p.id)) continue; const d = f.d.stringValue || '', s = +f.s.integerValue, m = CABEZA.exec(f.n.stringValue || ''), si = m && (m[3] || '') === d; if (s === 3) continue;
+      const ini = si && m[1] || d, h = si && m[2], fin = si && m[4]; l.push({id: x.document.name.split('/').pop(), pri: ['Alta', 'Media', 'Baja'][f.pr ? +f.pr.integerValue : 1], title: f.t.stringValue, start: ini, end: d, rem: h ? ini + 'T' + h : fin ? d + 'T' + fin : '', status: s === 1 ? 'En proceso' : 'Inicio', de: q.de});
     }
   }
   return l;
@@ -86,7 +87,7 @@ function separa(l, hoy) {
   const s = v => String(v || ''), vence = t => s(t.end) || s(t.start) || s(t.rem).slice(0, 10), toca = t => s(t.rem).startsWith(hoy) || (t.start ? t.start <= hoy && (t.end || t.start) >= hoy : t.end === hoy);
   const abiertas = l.filter(t => t.status !== 'Finalizado'), de = abiertas.filter(t => toca(t) || t.status === 'En proceso'), pri = t => ['Alta', 'Media', 'Baja'].indexOf(t.pri || 'Media');
   const hora = t => s(t.rem).startsWith(hoy) ? s(t.rem).slice(11, 16) : '';
-  return {hoy: de.map(t => ({n: s(t.title), de: s(t.de), h: hora(t), alta: t.pri === 'Alta', p: pri(t)})).sort((a, b) => (a.h || '99').localeCompare(b.h || '99') || a.p - b.p),
+  return {hoy: de.map(t => ({n: s(t.title), de: s(t.de), h: hora(t), alta: t.pri === 'Alta', p: pri(t)})).sort((a, b) => a.p - b.p || (a.h || '99').localeCompare(b.h || '99')),
     tarde: abiertas.filter(t => vence(t) && vence(t) < hoy && !de.includes(t)).map(t => ({n: s(t.title), de: s(t.de), d: vence(t), alta: t.pri === 'Alta'})).sort((a, b) => a.d.localeCompare(b.d))};
 }
 const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'], DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
@@ -96,7 +97,7 @@ function agenda(p, dia) {
   const fila = (a, t) => '<tr><td width="76" style="width:76px;padding:7px 10px 7px 0;white-space:nowrap;vertical-align:top;color:#50628a;font-size:15px">' + a + '</td><td style="padding:7px 0;font-size:16px;line-height:1.35">' + (t.alta ? '<b>' + escapa(t.n) + '</b> <span style="color:#b52a2a;font-size:13px">prioridad alta</span>' : escapa(t.n)) + (t.de ? '<br><span style="color:#50628a;font-size:13px">' + escapa(t.de) + '</span>' : '') + '</td></tr>';
   const lista = (l, f) => '<table role="presentation" style="width:100%;border-collapse:collapse">' + l.slice(0, T).map(f).join('') + '</table>' + (l.length > T ? '<p style="font-size:14px;color:#50628a">Y ' + (l.length - T) + ' más en la app.</p>' : '');
   const asunto = hoy.length || tarde.length ? [hoy.length && cuantas(hoy.length, 'tarea para hoy', 'tareas para hoy'), tarde.length && cuantas(tarde.length, 'atrasada', 'atrasadas')].filter(Boolean).join(' y ') : 'Hoy no tienes nada pendiente';
-  return {vacia: !hoy.length && !tarde.length, asunto: asunto + ' · ' + titulo,
+  return {vacia: !hoy.length && !tarde.length, cuenta: asunto, primeras: hoy.concat(tarde).slice(0, 4).map(t => (t.h ? t.h + ' ' : '') + t.n).join('\n'), asunto: asunto + ' · ' + titulo,
     texto: [hoy.length ? 'HOY\n' + hoy.slice(0, T).map(t => '- ' + (t.h ? t.h + ' ' : '') + t.n + (t.de ? ' [' + t.de + ']' : '')).join('\n') : 'Hoy no tienes tareas.', tarde.length && 'ATRASADAS\n' + tarde.slice(0, T).map(t => '- ' + t.n + ' (' + corta(t.d) + ')' + (t.de ? ' [' + t.de + ']' : '')).join('\n'), 'Abrir Textocalendar: ' + SITIO, 'Para cambiar la hora o apagarlo: Perfil, Correo diario.'].filter(Boolean).join('\n\n'),
     html: '<div style="background:#eef3f8;padding:24px 12px;font-family:Arial,sans-serif;color:#1c2b4a"><div style="max-width:500px;margin:auto;background:#fff;border:2px solid #1c2b4a;border-radius:12px;padding:22px"><table role="presentation"><tr><td><img src="' + SITIO + 'westie.png" width="52" height="74" alt=""></td><td style="padding-left:14px"><b style="font-size:20px">¡Guau! Esta es tu agenda</b><br><span style="color:#50628a">' + titulo + '</span></td></tr></table>'
       + '<h3 style="margin:20px 0 4px">Hoy' + (hoy.length ? ' (' + hoy.length + ')' : '') + '</h3>' + (hoy.length ? lista(hoy, t => fila(t.h || 'Sin hora', t)) : '<p>No tienes tareas para hoy.</p>')
@@ -112,10 +113,12 @@ function revisar() {
   try {
     const r = leer(':runQuery', {structuredQuery: {from: [{collectionId: 'diario'}], where: {fieldFilter: {field: {fieldPath: 'r'}, op: 'EQUAL', value: {stringValue: lector().id}}}}});
     for (const x of r) {
-      if (!x.document) continue; if (Date.now() - inicio > 270000 || MailApp.getRemainingDailyQuota() <= RESERVA) break;
+      if (!x.document) continue; if (Date.now() - inicio > 270000) break;
       try {
-        const p = persona(x.document), h = +fecha(p.z, 'H'), dia = fecha(p.z, 'yyyy-MM-dd'); if (h < p.h || h > p.h + 4 || P.getProperty('d-' + p.id) === dia) continue;
-        const a = agenda(p, dia); if (!a.vacia) manda(p, a); P.setProperty('d-' + p.id, dia);
+        const p = persona(x.document), h = +fecha(p.z, 'H'), dia = fecha(p.z, 'yyyy-MM-dd'); if (h < p.h || h > p.h + 4 ) continue;
+        const correo = p.m && P.getProperty('d-' + p.id) !== dia && MailApp.getRemainingDailyQuota() > RESERVA, movil = p.b && P.getProperty('b-' + p.id) !== dia; if (!correo && !movil) continue;
+        const a = agenda(p, dia); if (correo) { if (!a.vacia) manda(p, a); P.setProperty('d-' + p.id, dia); }
+        if (movil) { P.setProperty('b-' + p.id, dia); if (!a.vacia) resumen(p, a); }
       } catch (e) { console.error(String(e.message || e)); }
     }
   } finally { candado.releaseLock(); }
@@ -123,15 +126,102 @@ function revisar() {
 
 // Lo que pide la app: «lector» para dar el permiso y «ahora» para recibir uno de prueba
 function diario(d) {
-  const quien = identidad(d.t); if (d.q === 'lector') return {r: lector().id}; if (d.q !== 'ahora') throw new Error('Pedido incompleto');
+  const quien = identidad(d.t); if (d.q === 'lector') return {r: lector().id}; if (d.q === 'clave') return {r: lector().id, k: claves().k}; if (d.q === 'prueba') return prueba(quien.localId); if (d.q !== 'ahora') throw new Error('Pedido incompleto');
   const caja = CacheService.getScriptCache(), k = 'a-' + quien.localId, n = +(caja.get(k) || 0); if (n >= 3) throw new Error('Ya pediste varios. Espera unas horas.');
   if (MailApp.getRemainingDailyQuota() <= RESERVA) throw new Error('Se acabaron los correos de hoy');
   const p = persona(leer('/diario/' + quien.localId)); manda(p, agenda(p, fecha(p.z, 'yyyy-MM-dd'))); caja.put(k, String(n + 1), 21600); return {};
 }
 
+// ---------- Notificaciones en el teléfono ----------
+// Van directo a Apple, Google o Mozilla, cifradas para cada aparato (normas RFC 8291 y RFC 8292). Nadie en el camino puede leerlas.
+const B = x => BigInt(x), HX = b => b.map(x => ('0' + (x & 255).toString(16)).slice(-2)).join(''), deHex = h => h.match(/../g).map(x => parseInt(x, 16)), firmados = b => b.map(x => x > 127 ? x - 256 : x), sin = b => b.map(x => x & 255);
+const letras = s => sin(Utilities.newBlob(s).getBytes()), b64 = b => Utilities.base64EncodeWebSafe(firmados(b)).replace(/=+$/, ''), de64 = s => sin(Utilities.base64DecodeWebSafe(s + '==='.slice((s.length + 3) % 4)));
+const hmac = (k, d) => sin(Utilities.computeHmacSha256Signature(firmados(d), firmados(k))), sha = d => sin(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, firmados(d)));
+const EP = B('0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff'), EN = B('0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551'), EB = B('0x5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b');
+const EG = [B('0x6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296'), B('0x4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5')], C0 = B(0), C1 = B(1), C2 = B(2), C3 = B(3), C4 = B(4), C8 = B(8);
+const mod = (a, m) => { const r = a % m; return r < C0 ? r + m : r; }, inv = (a, m) => { let x = mod(a, m), y = m, u = C1, v = C0; while (x > C1) { const q = y / x; [x, y] = [y - q * x, x]; [u, v] = [v - q * u, u]; } return mod(u, m); };
+const doble = ([x, y, z]) => { if (!z) return [x, y, z]; const d = mod(z * z, EP), g = mod(y * y, EP), b = mod(x * g, EP), a = mod(C3 * (x - d) * (x + d), EP), x3 = mod(a * a - C8 * b, EP); return [x3, mod(a * (C4 * b - x3) - C8 * g * g, EP), mod((y + z) * (y + z) - g - d, EP)]; };
+function suma(p, q) { // q con z = 1
+  if (!p[2]) return [q[0], q[1], C1]; const zz = mod(p[2] * p[2], EP), h = mod(q[0] * zz - p[0], EP), r = mod(q[1] * zz * p[2] - p[1], EP); if (!h) return r ? [C1, C1, C0] : doble(p);
+  const hh = mod(h * h, EP), hhh = mod(h * hh, EP), v = mod(p[0] * hh, EP), x = mod(r * r - hhh - C2 * v, EP); return [x, mod(r * (v - x) - p[1] * hhh, EP), mod(p[2] * h, EP)];
+}
+function veces(k, q) { let r = [C1, C1, C0]; for (const c of k.toString(2)) { r = doble(r); if (c === '1') r = suma(r, q); } const i = inv(r[2], EP), ii = mod(i * i, EP); return [mod(r[0] * ii, EP), mod(r[1] * ii * i, EP)]; }
+const n32 = n => deHex(('0'.repeat(64) + n.toString(16)).slice(-64)), punto = p => [4].concat(n32(p[0]), n32(p[1]));
+function punteo(b) { if (b.length !== 65 || b[0] !== 4) throw new Error('aparato'); const x = B('0x' + HX(b.slice(1, 33))), y = B('0x' + HX(b.slice(33))); if (x >= EP || y >= EP || mod(y * y - x * x * x + C3 * x - EB, EP)) throw new Error('aparato'); return [x, y]; }
+const azar = () => hmac(letras(Utilities.getUuid() + Utilities.getUuid()), letras(Utilities.getUuid() + Date.now())), secreto = extra => mod(B('0x' + HX(azar().concat(hmac(azar(), extra || [0])))), EN - C1) + C1;
+function claves() {
+  const P = PropertiesService.getScriptProperties(); let c = JSON.parse(P.getProperty('avisos') || 'null');
+  if (!c) { const d = secreto(); c = {d: HX(n32(d)), k: b64(punto(veces(d, EG)))}; P.setProperty('avisos', JSON.stringify(c)); } return c;
+}
+function firma(origen) {
+  const c = claves(), d = B('0x' + c.d), t = b64(letras(JSON.stringify({typ: 'JWT', alg: 'ES256'}))) + '.' + b64(letras(JSON.stringify({aud: origen, exp: Math.floor(Date.now() / 1000) + 39600, sub: SITIO}))), h = sha(letras(t)), z = B('0x' + HX(h));
+  let r, s; do { const k = secreto(n32(d).concat(h)); r = mod(veces(k, EG)[0], EN); s = mod(inv(k, EN) * (z + r * d), EN); } while (!r || !s); return 'vapid t=' + t + '.' + b64(n32(r).concat(n32(s))) + ', k=' + c.k;
+}
+const SB = (() => { const s = [99]; let p = 1, q = 1; do { p = (p ^ (p << 1) ^ (p & 128 ? 0x11b : 0)) & 255; q ^= q << 1; q ^= q << 2; q ^= q << 4; q &= 255; if (q & 128) q ^= 9; const r = n => (q << n | q >> (8 - n)) & 255; s[p] = (q ^ r(1) ^ r(2) ^ r(3) ^ r(4) ^ 99) & 255; } while (p !== 1); return s; })();
+function aes(k) {
+  const w = k.slice(); for (let i = 16, c = 1; i < 176; i += 4) { let t = w.slice(i - 4, i); if (i % 16 === 0) { t = [SB[t[1]] ^ c, SB[t[2]], SB[t[3]], SB[t[0]]]; c = (c << 1) ^ (c & 128 ? 0x11b : 0); } for (let j = 0; j < 4; j++) w[i + j] = w[i - 16 + j] ^ t[j]; }
+  const x2 = a => ((a << 1) ^ (a & 128 ? 0x1b : 0)) & 255;
+  return b => { let s = b.map((x, i) => x ^ w[i]); for (let n = 1; n <= 10; n++) { let t = s.map((_, i) => SB[s[(i + 4 * (i % 4)) % 16]]); if (n < 10) t = t.map((_, i) => { const c = i - i % 4, a = j => t[c + (i + j) % 4]; return x2(a(0)) ^ x2(a(1)) ^ a(1) ^ a(2) ^ a(3); }); s = t.map((x, i) => x ^ w[16 * n + i]); } return s; };
+}
+function gcm(k, iv, d) {
+  const E = aes(k), cero = Array(16).fill(0), H = B('0x' + HX(E(cero))), R = B('0xe1000000000000000000000000000000'), alto = B(127); let n = 1; const cuenta = () => iv.concat([0, 0, n >> 8 & 255, n++ & 255]), T = E(cuenta()), out = [];
+  for (let i = 0; i < d.length; i += 16) { const s = E(cuenta()); d.slice(i, i + 16).forEach((x, j) => out.push(x ^ s[j])); }
+  const por = x => { let z = C0, v = H; for (let i = alto; i >= C0; i -= C1) { if (x >> i & C1) z ^= v; v = v & C1 ? v >> C1 ^ R : v >> C1; } return z; };
+  const m = out.concat(Array((16 - out.length % 16) % 16).fill(0)), largo = out.length * 8; m.push(...Array(12).fill(0), largo >> 24 & 255, largo >> 16 & 255, largo >> 8 & 255, largo & 255);
+  let y = C0; for (let i = 0; i < m.length; i += 16) y = por(y ^ B('0x' + HX(m.slice(i, i + 16)))); const g = deHex(('0'.repeat(32) + y.toString(16)).slice(-32)); return out.concat(g.map((x, i) => x ^ T[i]));
+}
+function cifra(s, texto) {
+  const ua = de64(s.p), auth = de64(s.a), d = secreto(), mia = punto(veces(d, EG)), junto = n32(veces(d, punteo(ua))[0]), sal = azar().slice(0, 16), uno = [1];
+  const ikm = hmac(hmac(auth, junto), letras('WebPush: info').concat([0], ua, mia, uno)), prk = hmac(sal, ikm), k = hmac(prk, letras('Content-Encoding: aes128gcm').concat([0], uno)).slice(0, 16), iv = hmac(prk, letras('Content-Encoding: nonce').concat([0], uno)).slice(0, 12);
+  return sal.concat([0, 0, 16, 0, 65], mia, gcm(k, iv, letras(texto).concat([2])));
+}
+// Solo se escribe a los servicios de notificaciones conocidos
+const CASAS = /^https:\/\/(web\.push\.apple\.com|fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|[\w-]+\.notify\.windows\.com)\/[\w\-./:=%?&+~]+$/;
+// Devuelve 'ok', 'fuera' si ese aparato ya no existe, o 'no'
+function empuja(s, o) {
+  try {
+    if (!CASAS.test(s.e)) return 'fuera'; const origen = s.e.match(/^https:\/\/[^/]+/)[0], cabeza = {Authorization: firma(origen), TTL: '7200', Urgency: 'high'}, txt = JSON.stringify({a: String(o.a).slice(0, 120), b: String(o.b || '').slice(0, 300), k: String(o.k || '').slice(0, 60)});
+    let r; try { r = UrlFetchApp.fetch(s.e, {method: 'post', headers: {...cabeza, 'Content-Encoding': 'aes128gcm'}, contentType: 'application/octet-stream', payload: firmados(cifra(s, txt)), muteHttpExceptions: true}); }
+    catch (x) { if (x.message === 'aparato') return 'fuera'; r = UrlFetchApp.fetch(s.e, {method: 'post', headers: cabeza, muteHttpExceptions: true}); } // sin texto: el aparato muestra un aviso general
+    const c = r.getResponseCode(); if (c >= 200 && c < 300) return 'ok'; if (c === 404 || c === 410) return 'fuera'; console.error('aviso ' + c + ' ' + r.getContentText().slice(0, 200)); return 'no';
+  } catch (x) { console.error('aviso ' + String(x.message || x)); return 'no'; }
+}
+const ficha = d => { const f = d.fields || {}, s = {}, m = ((f.s || {}).mapValue || {}).fields || {}; for (const k in m) { const g = m[k].mapValue.fields || {}, v = q => (g[q] || {}).stringValue || ''; s[k] = {e: v('e'), p: v('p'), a: v('a')}; } let l = []; try { l = JSON.parse((f.l || {}).stringValue || '[]'); } catch (x) {} return {nombre: d.name, id: d.name.split('/').pop(), s: s, l: Array.isArray(l) ? l : [], cambio: d.updateTime, crudo: m, n: +((f.n || {}).integerValue || 0)}; };
+const casa = id => '/avisos/' + lector().id + '/gente/' + id;
+function anota(f, campos) { // si la persona cambió algo mientras tanto, manda lo suyo
+  const r = UrlFetchApp.fetch(BASE + ':commit', {method: 'post', headers: {Authorization: 'Bearer ' + lector().t}, contentType: 'application/json', payload: JSON.stringify({writes: [{update: {name: f.nombre, fields: campos}, updateMask: {fieldPaths: Object.keys(campos)}, currentDocument: {updateTime: f.cambio}}]}), muteHttpExceptions: true}), c = r.getResponseCode();
+  if (c !== 200 && c !== 400 && c !== 409) console.error('anotar ' + c);
+}
+function reparte(f, o) { let n = 0; const fuera = []; for (const k in f.s) { const r = empuja(f.s[k], o); if (r === 'ok') n++; if (r === 'fuera') fuera.push(k); } fuera.forEach(k => { delete f.s[k]; delete f.crudo[k]; f.menos = true; }); return n; }
+const ESPERA = 36e5, ANTES = 15e4;
+// Se ejecuta sola cada 5 minutos: envía los avisos que tocan
+function avisar() {
+  const inicio = Date.now(), lim = inicio + ANTES, caja = CacheService.getScriptCache(), campo = (op, v) => ({fieldFilter: {field: {fieldPath: 'n'}, op: op, value: {integerValue: String(v)}}});
+  const r = leer('/avisos/' + lector().id + ':runQuery', {structuredQuery: {from: [{collectionId: 'gente'}], where: {compositeFilter: {op: 'AND', filters: [campo('GREATER_THAN', 0), campo('LESS_THAN_OR_EQUAL', lim)]}}, limit: 300}});
+  for (const x of r) {
+    if (!x.document) continue; if (Date.now() - inicio > 240000) break;
+    try {
+      const f = ficha(x.document);
+      for (const o of f.l) { if (!(o.t <= lim) || o.t < inicio - ESPERA) continue; const ya = 'v-' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, f.id + o.k + o.t)); if (caja.get(ya)) continue; caja.put(ya, '1', 21600); reparte(f, o); }
+      const sig = f.l.map(o => +o.t).filter(t => t > lim).sort((a, b) => a - b)[0] || 0; anota(f, {n: {integerValue: String(sig)}, ...(f.menos ? {s: {mapValue: {fields: f.crudo}}} : {})});
+    } catch (e) { console.error(String(e.message || e)); }
+  }
+}
+// Buenos días en el teléfono. De paso suma las tareas de proyecto con hora que otra persona le asignó y que su app todavía no ha visto
+function resumen(p, a) {
+  let d; try { d = leer(casa(p.id)); } catch (e) { return; } const f = ficha(d); reparte(f, {a: 'Buenos días: ' + a.cuenta.charAt(0).toLowerCase() + a.cuenta.slice(1), b: a.primeras, k: 'dia'});
+  const hoy = fecha(p.z, 'yyyy-MM-dd'), ahora = Date.now(), nuevas = deProyectos(p).filter(t => t.rem.startsWith(hoy) && !f.l.some(o => o.k === 'p:' + t.id)).map(t => ({k: 'p:' + t.id, t: +Utilities.parseDate(t.rem, p.z, "yyyy-MM-dd'T'HH:mm") - 6e5, a: t.title, b: 'A las ' + t.rem.slice(11) + (t.de ? ' · ' + t.de : '')})).filter(o => o.t > ahora).slice(0, 20);
+  if (!nuevas.length && !f.menos) return; const l = f.l.concat(nuevas); anota(f, {l: {stringValue: JSON.stringify(l)}, n: {integerValue: String(l.map(o => +o.t).filter(t => t > ahora).sort((x, y) => x - y)[0] || 0)}, ...(f.menos ? {s: {mapValue: {fields: f.crudo}}} : {})});
+}
+function prueba(id) {
+  const caja = CacheService.getScriptCache(), k = 'n-' + id, n = +(caja.get(k) || 0); if (n >= 6) throw new Error('Ya pediste varias. Espera unas horas.'); caja.put(k, String(n + 1), 21600);
+  let d; try { d = leer(casa(id)); } catch (e) { throw new Error('Enciende primero las notificaciones'); } const f = ficha(d), c = reparte(f, {a: '¡Guau! Las notificaciones funcionan', b: 'Así te avisaré antes de cada tarea con hora.', k: 'prueba'}); if (f.menos) anota(f, {s: {mapValue: {fields: f.crudo}}}); return {c: c};
+}
+
 // Ejecuta esta función una vez, después de pegar el código: da los permisos, programa el envío diario y manda un correo de prueba a esta cuenta.
 function instalar() {
-  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'revisar').forEach(t => ScriptApp.deleteTrigger(t));
-  ScriptApp.newTrigger('revisar').timeBased().everyMinutes(15).create(); lector(); revisar();
-  MailApp.sendEmail({to: Session.getEffectiveUser().getEmail(), name: 'Textocalendar', subject: 'Textocalendar: correo diario listo', body: '¡Guau! El correo diario quedó programado. Hoy quedan ' + MailApp.getRemainingDailyQuota() + ' correos.'});
+  ScriptApp.getProjectTriggers().filter(t => ['revisar', 'avisar'].includes(t.getHandlerFunction())).forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('revisar').timeBased().everyMinutes(15).create(); ScriptApp.newTrigger('avisar').timeBased().everyMinutes(5).create(); lector(); claves(); revisar();
+  try { avisar(); } catch (e) { throw new Error(/\(403\)/.test(e.message) ? 'Primero publica los permisos nuevos en Firebase y luego ejecuta instalar otra vez.' : e.message); }
+  MailApp.sendEmail({to: Session.getEffectiveUser().getEmail(), name: 'Textocalendar', subject: 'Textocalendar: correo y notificaciones listos', body: '¡Guau! El correo diario y las notificaciones quedaron programados. Hoy quedan ' + MailApp.getRemainingDailyQuota() + ' correos.'});
 }
