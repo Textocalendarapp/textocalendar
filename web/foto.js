@@ -5,7 +5,7 @@ export {thin};
 let worker = null, n = 0, step = null, warm = false; const wait = new Map();
 const stop = () => { for (const w of wait.values()) w[1](new Error('lector')); wait.clear(); if (worker) worker.terminate(); worker = null; warm = false; };
 function ask(msg) {
-  if (!worker) { worker = new Worker(new URL('ocr/ojo.js', location.href.split(/[?#]/)[0])); worker.onmessage = ({data: m}) => { if (m.step) return step && step(m.step); const w = wait.get(m.id); wait.delete(m.id); if (w) m.bad ? w[1](new Error(m.bad)) : (warm = true, w[0](m.lines)); };
+  if (!worker) { worker = new Worker(new URL('ocr/ojo.js?v=2', location.href.split(/[?#]/)[0])); worker.onmessage = ({data: m}) => { if (m.step) return step && step(m.step); const w = wait.get(m.id); wait.delete(m.id); if (w) m.bad ? w[1](new Error(m.bad)) : (warm = true, w[0](m.lines)); };
     worker.onerror = e => { e.preventDefault(); stop(); }; }
   const id = ++n; let t; return new Promise((ok, no) => { wait.set(id, [ok, no]); t = setTimeout(stop, warm ? 20000 : 120000); worker.postMessage({id, ...msg}, (msg.rows || (msg.img ? [msg.img] : [])).map(i => i.data.buffer)); }).finally(() => clearTimeout(t)).catch(e => { throw new Error('No se pudo cargar el lector. Revisa tu conexión e intenta de nuevo.'); });
 }
