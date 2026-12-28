@@ -71,7 +71,7 @@ main{--m:84px;padding:26px 0 60px;background:linear-gradient(90deg,transparent c
 .notes{white-space:pre-wrap;overflow-wrap:anywhere}
 summary{cursor:pointer;padding:8px 0;min-height:44px;display:flex;align-items:center;color:var(--soft);font-weight:700;font-size:15px;list-style:none;gap:.35em}summary::-webkit-details-marker{display:none}summary::before{content:'▸'}details[open]>summary::before{content:'▾'}
 .task summary{min-height:36px;padding:4px 0}
-.lab{display:grid;gap:4px;font-size:14px;font-weight:700;flex:1 1 130px}.lab>*{width:100%;font-size:16px;font-weight:400}
+.lab{display:grid;gap:4px;font-size:14px;font-weight:700;flex:1 1 130px}.lab>*{width:100%;min-width:0;font-size:16px;font-weight:400}input[type=date],input[type=time],input[type=datetime-local]{-webkit-appearance:none;appearance:none;min-width:0;max-width:100%;min-height:46px}
 .chk{display:flex;gap:10px;align-items:center;min-height:44px}
 .note{background:var(--note);color:var(--notefg);box-shadow:0 5px 14px #1c2b4a38;padding:9px 10px 9px 14px;margin-top:10px;margin-bottom:10px}
 .note:focus-within{outline:3px solid var(--acc)}
@@ -102,8 +102,10 @@ summary{cursor:pointer;padding:8px 0;min-height:44px;display:flex;align-items:ce
 #pad{position:fixed;inset:0;background:var(--bg);display:none;flex-direction:column;padding:calc(env(safe-area-inset-top,0px) + 6px) 8px calc(env(safe-area-inset-bottom,0px) + 8px);z-index:9;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 #pad .row{margin:3px 0}#pad .row button{padding:6px 10px}#pad h1{flex:1;font-size:28px}
 #c{flex:1;min-height:0;width:100%;background:#fff;touch-action:none;border:2px solid var(--line);border-radius:8px;object-fit:contain}
+#lee{flex:1;min-height:0;overflow:auto;-webkit-user-select:text;user-select:text}#lee[hidden]{display:none}#lee .note{margin:6px auto;max-width:900px;padding:10px 16px 14px}#lee textarea{font-size:32px;line-height:60px;padding:0;min-height:300px;max-height:none;width:100%;-webkit-user-select:text;user-select:text;background:repeating-linear-gradient(transparent 0 58px,#1c2b4a33 58px 60px);background-attachment:local}#lee .chip{font-size:18px}#lee>.row,#lee>p{max-width:900px;margin:10px auto!important}#lee .p{flex:1;min-height:52px}#pad .modo button{flex:1}
 #pad .sw{width:32px;min-height:32px;height:32px;padding:0!important;border:0;border-radius:50%;margin:6px 2px}
-#sheet{position:absolute;inset:auto 0 0 0;background:var(--note);color:var(--notefg);padding:20px 20px calc(env(safe-area-inset-bottom,0px) + 20px);box-shadow:0 -6px 20px #0003;max-height:80%;overflow:auto}#sheet h2{margin:0}#sheet>*{max-width:560px}#sheet small{color:inherit}#sheet .row{margin-top:12px}#sheet .p{flex:1}#sheet input,#sheet select{user-select:text;-webkit-user-select:text}
+#sheet{position:absolute;inset:auto 0 0 0;background:var(--note);color:var(--notefg);padding:20px 20px calc(env(safe-area-inset-bottom,0px) + 20px);box-shadow:0 -6px 20px #0003;max-height:80%;overflow:auto}#sheet h2{margin:0}#sheet>*{max-width:640px;margin-left:auto;margin-right:auto}#sheet .chips{color:inherit}#sheet small{color:inherit}#sheet .row{margin-top:12px}#sheet .p{flex:1}#sheet input,#sheet select{user-select:text;-webkit-user-select:text}
+#sheet>.row{margin:12px auto 0}#lee>details{max-width:900px;margin:0 auto}
 #sheet [aria-pressed=true]{background:var(--acc);color:#fff}
 #wheel{position:absolute;top:110px;left:8px;background:var(--card);border:2px solid var(--edge);border-radius:12px;padding:12px;z-index:2}
 #disc{width:220px;height:220px;border-radius:50%;touch-action:none;background:radial-gradient(closest-side,#fff,transparent),conic-gradient(from 90deg,red,#ff0,#0f0,#0ff,#00f,#f0f,red)}
@@ -145,6 +147,6 @@ summary{cursor:pointer;padding:8px 0;min-height:44px;display:flex;align-items:ce
 <div class="row"><button type="button" id="l-swap">Crear una cuenta</button><button type="button" id="l-forgot" class="l-link">Olvidé mi contraseña</button></div>
 </form></div></div>
 <div id="app" hidden><nav id="nav" aria-label="Secciones"></nav><main><div id="bar"></div><p id="warn" class="card" hidden></p><div id="view"></div></main></div>
-<div id="pad" role="dialog" aria-label="Escribir a mano"><div id="tools"></div><canvas id="c"></canvas><div id="sheet" hidden></div></div>
+<div id="pad" role="dialog" aria-label="Escribir a mano"><div id="tools"></div><canvas id="c"></canvas><div id="lee" hidden></div><div id="sheet" hidden></div></div>
 <div id="toast" role="status"></div>
 <script src="config.js"></script><script src="cloud.js"></script><script src="app.js"></script></body></html>
