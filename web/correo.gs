@@ -60,7 +60,7 @@ function leer(ruta, cuerpo) {
   const r = UrlFetchApp.fetch(BASE + ruta, {method: cuerpo ? 'post' : 'get', headers: {Authorization: 'Bearer ' + lector().t}, muteHttpExceptions: true, ...(cuerpo ? {contentType: 'application/json', payload: JSON.stringify(cuerpo)} : {})});
   if (r.getResponseCode() !== 200) throw new Error('No pude leer las tareas (' + r.getResponseCode() + ')'); return JSON.parse(r.getContentText());
 }
-const persona = d => { const f = d.fields; return {id: d.name.split('/').pop(), h: +f.h.integerValue, z: f.z.stringValue, e: f.e.stringValue, m: !f.m || f.m.booleanValue !== false, b: !!(f.b && f.b.booleanValue), p: Object.entries(((f.p || {}).mapValue || {}).fields || {}).map(([k, v]) => { const g = (v.mapValue || {}).fields || {}, s = q => (g[q] || {}).stringValue || ''; return {k: k, de: [s('o'), s('c'), s('n')].filter(Boolean).join(' › ')}; })}; };
+const persona = d => { const f = d.fields; return {id: d.name.split('/').pop(), h: +f.h.integerValue, z: f.z.stringValue, e: f.e.stringValue, m: !f.m || f.m.booleanValue !== false, b: !!(f.b && f.b.booleanValue), a: f.a ? +f.a.integerValue : 10, p: Object.entries(((f.p || {}).mapValue || {}).fields || {}).map(([k, v]) => { const g = (v.mapValue || {}).fields || {}, s = q => (g[q] || {}).stringValue || ''; return {k: k, de: [s('o'), s('c'), s('n')].filter(Boolean).join(' › ')}; })}; };
 const CABEZA = /^Inicio: (\d{4}-\d\d-\d\d)?(?: ?(\d\d:\d\d))? \| Fin: (\d{4}-\d\d-\d\d)?(?: ?(\d\d:\d\d))?(?:\n|$)/;
 // Las tareas de proyecto que tiene asignadas, cada una con su organización, comité o área y proyecto
 function deProyectos(p) {
@@ -93,11 +93,11 @@ function separa(l, hoy) {
 const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'], DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
 const corta = d => +d.slice(8) + ' ' + MESES[+d.slice(5, 7) - 1], cuantas = (n, a, b) => n + ' ' + (n === 1 ? a : b);
 function agenda(p, dia) {
-  const {hoy, tarde} = separa(tareas(p.id).concat(deProyectos(p)), dia), titulo = DIAS[new Date(dia + 'T12:00:00Z').getUTCDay()] + ' ' + corta(dia), T = 25;
+  const todas = tareas(p.id).map(t => ({...t, k: 't:' + t.id})).concat(deProyectos(p).map(t => ({...t, k: 'p:' + t.id}))), {hoy, tarde} = separa(todas, dia), titulo = DIAS[new Date(dia + 'T12:00:00Z').getUTCDay()] + ' ' + corta(dia), T = 25;
   const fila = (a, t) => '<tr><td width="76" style="width:76px;padding:7px 10px 7px 0;white-space:nowrap;vertical-align:top;color:#50628a;font-size:15px">' + a + '</td><td style="padding:7px 0;font-size:16px;line-height:1.35">' + (t.alta ? '<b>' + escapa(t.n) + '</b> <span style="color:#b52a2a;font-size:13px">prioridad alta</span>' : escapa(t.n)) + (t.de ? '<br><span style="color:#50628a;font-size:13px">' + escapa(t.de) + '</span>' : '') + '</td></tr>';
   const lista = (l, f) => '<table role="presentation" style="width:100%;border-collapse:collapse">' + l.slice(0, T).map(f).join('') + '</table>' + (l.length > T ? '<p style="font-size:14px;color:#50628a">Y ' + (l.length - T) + ' más en la app.</p>' : '');
   const asunto = hoy.length || tarde.length ? [hoy.length && cuantas(hoy.length, 'tarea para hoy', 'tareas para hoy'), tarde.length && cuantas(tarde.length, 'atrasada', 'atrasadas')].filter(Boolean).join(' y ') : 'Hoy no tienes nada pendiente';
-  return {vacia: !hoy.length && !tarde.length, cuenta: asunto, primeras: hoy.concat(tarde).slice(0, 4).map(t => (t.h ? t.h + ' ' : '') + t.n).join('\n'), asunto: asunto + ' · ' + titulo,
+  return {todas: todas, vacia: !hoy.length && !tarde.length, cuenta: asunto, primeras: hoy.concat(tarde).slice(0, 4).map(t => (t.h ? t.h + ' ' : '') + t.n).join('\n'), asunto: asunto + ' · ' + titulo,
     texto: [hoy.length ? 'HOY\n' + hoy.slice(0, T).map(t => '- ' + (t.h ? t.h + ' ' : '') + t.n + (t.de ? ' [' + t.de + ']' : '')).join('\n') : 'Hoy no tienes tareas.', tarde.length && 'ATRASADAS\n' + tarde.slice(0, T).map(t => '- ' + t.n + ' (' + corta(t.d) + ')' + (t.de ? ' [' + t.de + ']' : '')).join('\n'), 'Abrir Textocalendar: ' + SITIO, 'Para cambiar la hora o apagarlo: Perfil, Correo diario.'].filter(Boolean).join('\n\n'),
     html: '<div style="background:#eef3f8;padding:24px 12px;font-family:Arial,sans-serif;color:#1c2b4a"><div style="max-width:500px;margin:auto;background:#fff;border:2px solid #1c2b4a;border-radius:12px;padding:22px"><table role="presentation"><tr><td><img src="' + SITIO + 'westie.png" width="52" height="74" alt=""></td><td style="padding-left:14px"><b style="font-size:20px">¡Guau! Esta es tu agenda</b><br><span style="color:#50628a">' + titulo + '</span></td></tr></table>'
       + '<h3 style="margin:20px 0 4px">Hoy' + (hoy.length ? ' (' + hoy.length + ')' : '') + '</h3>' + (hoy.length ? lista(hoy, t => fila(t.h || 'Sin hora', t)) : '<p>No tienes tareas para hoy.</p>')
@@ -108,7 +108,8 @@ const manda = (p, a) => MailApp.sendEmail({to: p.e, name: 'Textocalendar', subje
 const fecha = (z, f) => Utilities.formatDate(new Date(), z, f);
 
 // Se ejecuta sola cada 15 minutos: envía a quien ya le llegó su hora y todavía no recibió el de hoy
-function revisar() {
+function revisar() { try { revisa(); late('r'); } catch (e) { late('r', e); throw e; } }
+function revisa() {
   const candado = LockService.getScriptLock(); if (!candado.tryLock(5000)) return; const inicio = Date.now(), P = PropertiesService.getScriptProperties();
   try {
     const r = leer(':runQuery', {structuredQuery: {from: [{collectionId: 'diario'}], where: {fieldFilter: {field: {fieldPath: 'r'}, op: 'EQUAL', value: {stringValue: lector().id}}}}});
@@ -126,7 +127,7 @@ function revisar() {
 
 // Lo que pide la app: «lector» para dar el permiso y «ahora» para recibir uno de prueba
 function diario(d) {
-  const quien = identidad(d.t); if (d.q === 'lector') return {r: lector().id}; if (d.q === 'clave') return {r: lector().id, k: claves().k}; if (d.q === 'prueba') return prueba(quien.localId); if (d.q !== 'ahora') throw new Error('Pedido incompleto');
+  const quien = identidad(d.t); if (d.q === 'lector') return {r: lector().id}; if (d.q === 'clave') return {r: lector().id, k: claves().k}; if (d.q === 'prueba') return prueba(quien.localId); if (d.q === 'estado') return estado(); if (d.q !== 'ahora') throw new Error('Pedido incompleto');
   const caja = CacheService.getScriptCache(), k = 'a-' + quien.localId, n = +(caja.get(k) || 0); if (n >= 3) throw new Error('Ya pediste varios. Espera unas horas.');
   if (MailApp.getRemainingDailyQuota() <= RESERVA) throw new Error('Se acabaron los correos de hoy');
   const p = persona(leer('/diario/' + quien.localId)); manda(p, agenda(p, fecha(p.z, 'yyyy-MM-dd'))); caja.put(k, String(n + 1), 21600); return {};
@@ -195,7 +196,8 @@ function anota(f, campos) { // si la persona cambió algo mientras tanto, manda 
 function reparte(f, o) { let n = 0; const fuera = []; for (const k in f.s) { const r = empuja(f.s[k], o); if (r === 'ok') n++; if (r === 'fuera') fuera.push(k); } fuera.forEach(k => { delete f.s[k]; delete f.crudo[k]; f.menos = true; }); return n; }
 const ESPERA = 36e5, ANTES = 15e4;
 // Se ejecuta sola cada 5 minutos: envía los avisos que tocan
-function avisar() {
+function avisar() { try { avisa(); late('a'); } catch (e) { late('a', e); throw e; } }
+function avisa() {
   const inicio = Date.now(), lim = inicio + ANTES, caja = CacheService.getScriptCache(), campo = (op, v) => ({fieldFilter: {field: {fieldPath: 'n'}, op: op, value: {integerValue: String(v)}}});
   const r = leer('/avisos/' + lector().id + ':runQuery', {structuredQuery: {from: [{collectionId: 'gente'}], where: {compositeFilter: {op: 'AND', filters: [campo('GREATER_THAN', 0), campo('LESS_THAN_OR_EQUAL', lim)]}}, limit: 300}});
   for (const x of r) {
@@ -207,10 +209,10 @@ function avisar() {
     } catch (e) { console.error(String(e.message || e)); }
   }
 }
-// Buenos días en el teléfono. De paso suma las tareas de proyecto con hora que otra persona le asignó y que su app todavía no ha visto
+// Buenos días en el teléfono. De paso suma las tareas de hoy con hora que su app no alcanzó a programar, como las que le asignó otra persona
 function resumen(p, a) {
   let d; try { d = leer(casa(p.id)); } catch (e) { return; } const f = ficha(d); reparte(f, {a: 'Buenos días: ' + a.cuenta.charAt(0).toLowerCase() + a.cuenta.slice(1), b: a.primeras, k: 'dia'});
-  const hoy = fecha(p.z, 'yyyy-MM-dd'), ahora = Date.now(), nuevas = deProyectos(p).filter(t => t.rem.startsWith(hoy) && !f.l.some(o => o.k === 'p:' + t.id)).map(t => ({k: 'p:' + t.id, t: +Utilities.parseDate(t.rem, p.z, "yyyy-MM-dd'T'HH:mm") - 6e5, a: t.title, b: 'A las ' + t.rem.slice(11) + (t.de ? ' · ' + t.de : '')})).filter(o => o.t > ahora).slice(0, 20);
+  const hoy = fecha(p.z, 'yyyy-MM-dd'), ahora = Date.now(), nuevas = a.todas.filter(t => t.status !== 'Finalizado' && String(t.rem || '').startsWith(hoy) && !f.l.some(o => o.k === t.k)).map(t => ({k: t.k, t: +Utilities.parseDate(t.rem.slice(0, 16), p.z, "yyyy-MM-dd'T'HH:mm") - p.a * 6e4, a: String(t.title).slice(0, 110), b: 'A las ' + t.rem.slice(11) + (t.de ? ' · ' + t.de : '')})).filter(o => o.t > ahora).slice(0, 30);
   if (!nuevas.length && !f.menos) return; const l = f.l.concat(nuevas); anota(f, {l: {stringValue: JSON.stringify(l)}, n: {integerValue: String(l.map(o => +o.t).filter(t => t > ahora).sort((x, y) => x - y)[0] || 0)}, ...(f.menos ? {s: {mapValue: {fields: f.crudo}}} : {})});
 }
 function prueba(id) {
@@ -218,10 +220,25 @@ function prueba(id) {
   let d; try { d = leer(casa(id)); } catch (e) { throw new Error('Enciende primero las notificaciones'); } const f = ficha(d), c = reparte(f, {a: '¡Guau! Las notificaciones funcionan', b: 'Así te avisaré antes de cada tarea con hora.', k: 'prueba'}); if (f.menos) anota(f, {s: {mapValue: {fields: f.crudo}}}); return {c: c};
 }
 
+// ---------- Que el envío automático no se quede dormido ----------
+// Cada revisión anota su hora y, si falla, el motivo
+function late(q, e) { try { PropertiesService.getScriptProperties().setProperty('late-' + q, JSON.stringify({t: Date.now(), e: e ? String(e.message || e).slice(0, 120) : ''})); } catch (x) {} }
+function programa() {
+  ScriptApp.getProjectTriggers().filter(t => ['revisar', 'avisar'].includes(t.getHandlerFunction())).forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('revisar').timeBased().everyMinutes(15).create(); ScriptApp.newTrigger('avisar').timeBased().everyMinutes(5).create();
+}
+// La app pregunta si el envío automático está vivo. Si lleva rato sin correr, se vuelve a encender aquí mismo
+function estado() {
+  const P = PropertiesService.getScriptProperties(), lee = q => JSON.parse(P.getProperty('late-' + q) || '{"t":0,"e":""}'), a = lee('a'), r = lee('r'), ahora = Date.now(); let f = false;
+  if ((ahora - a.t > 12e5 || ahora - r.t > 36e5) && ahora - (+P.getProperty('programado') || 0) > 9e5) {
+    const candado = LockService.getScriptLock(); if (candado.tryLock(3000)) try { P.setProperty('programado', String(ahora)); programa(); f = true; } finally { candado.releaseLock(); }
+  } else if (ahora - a.t > 12e5) f = true;
+  return {a: a.t, r: r.t, f: f, e: a.e || r.e, now: ahora};
+}
+
 // Ejecuta esta función una vez, después de pegar el código: da los permisos, programa el envío diario y manda un correo de prueba a esta cuenta.
 function instalar() {
-  ScriptApp.getProjectTriggers().filter(t => ['revisar', 'avisar'].includes(t.getHandlerFunction())).forEach(t => ScriptApp.deleteTrigger(t));
-  ScriptApp.newTrigger('revisar').timeBased().everyMinutes(15).create(); ScriptApp.newTrigger('avisar').timeBased().everyMinutes(5).create(); lector(); claves(); revisar();
+  programa(); lector(); claves(); revisar();
   try { avisar(); } catch (e) { throw new Error(/\(403\)/.test(e.message) ? 'Primero publica los permisos nuevos en Firebase y luego ejecuta instalar otra vez.' : e.message); }
   MailApp.sendEmail({to: Session.getEffectiveUser().getEmail(), name: 'Textocalendar', subject: 'Textocalendar: correo y notificaciones listos', body: '¡Guau! El correo diario y las notificaciones quedaron programados. Hoy quedan ' + MailApp.getRemainingDailyQuota() + ' correos.'});
 }

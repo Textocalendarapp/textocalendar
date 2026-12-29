@@ -59,8 +59,8 @@ async function forgot() {
 
 /* ---------- guardar y recibir ---------- */
 const pack = () => {
-  const {tasks, pages, secs, contacts, dayStart, dayEnd, noLunch, phone, name, photo, ritmo, curso} = app.data;
-  return {meta: {settings: JSON.stringify({secs, contacts, dayStart, noLunch: !!noLunch, phone, name, photo, dayEnd, ritmo, curso})}, tasks: Object.fromEntries(tasks.map(t => [t.id, JSON.stringify(t)])), pages: Object.fromEntries(pages.map(p => [p.id, JSON.stringify(p)]))};
+  const {tasks, pages, secs, contacts, dayStart, dayEnd, noLunch, phone, name, photo, ritmo, curso, paises, noHint} = app.data;
+  return {meta: {settings: JSON.stringify({secs, contacts, dayStart, noLunch: !!noLunch, phone, name, photo, dayEnd, ritmo, curso, paises, noHint})}, tasks: Object.fromEntries(tasks.map(t => [t.id, JSON.stringify(t)])), pages: Object.fromEntries(pages.map(p => [p.id, JSON.stringify(p)]))};
 };
 // Nunca espera más de 5 segundos. Mientras se escribe a mano (slow) sube cada 8, porque cada trazo ya quedó en el aparato
 let since = 0;
@@ -141,7 +141,7 @@ const key = () => keyP ||= askMail('clave').then(j => { if (!j.k) throw new Erro
 const denied = e => { throw e.code === 'permission-denied' ? new Error(SETUP) : e; };
 async function pushGet() {
   const s = await mySub(), d = await getDocFromServer(mine()).catch(e => { if (e.code === 'permission-denied') return null; throw e; }), x = d && d.exists() ? d.data() : {}, o = {can: canPush(), blocked: canPush() && Notification.permission === 'denied', a: x.a ?? 10, b: x.b !== false, h: x.h ?? 7, n: 0, here: false};
-  if (x.r) { const g = await getDocFromServer(box(x.r)).catch(() => null), l = g && g.exists() ? g.data().s || {} : {}; o.n = Object.keys(l).length; o.here = !!s && (await tag(s)) in l; } if (o.can && user.emailVerified) key().catch(() => {}); return o;
+  if (x.r) { const g = await getDocFromServer(box(x.r)).catch(() => null), l = g && g.exists() ? g.data().s || {} : {}; o.n = Object.keys(l).length; o.here = !!s && (await tag(s)) in l; if (o.n) { await pushGo(); let k = known; if (!k) try { k = JSON.parse(g.data().l || '[]'); } catch (e) {} o.l = ahead(k); } } if (o.can && user.emailVerified) key().catch(() => {}); return o;
 }
 async function pushOn(o) {
   // El permiso se pide de primero: Safari solo lo acepta justo después del toque
@@ -153,15 +153,19 @@ async function pushOn(o) {
   await projects.lend(r, Object.keys(p)).catch(denied);
   await setDoc(mine(), {r, h: o.h, z: Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Bogota', e: user.email.toLowerCase(), p, m: x ? x.m !== false : false, b: x ? x.b !== false : true, a: x && x.a !== undefined ? x.a : o.a, u: serverTimestamp()}).catch(denied);
   await setDoc(box(r), {s: {[id]: card(s)}, u: serverTimestamp()}, {merge: true}).catch(denied); try { localStorage.setItem('tc-aparato', id); } catch (e) {}
-  pushR = r; lead = x && x.a !== undefined ? x.a : o.a; known = null; await pushSync(); return {here: true, n: await devices(r), b: x ? x.b !== false : true, a: lead};
+  pushR = r; lead = x && x.a !== undefined ? x.a : o.a; known = null; await pushSync(); return {l: ahead(known), here: true, n: await devices(r), b: x ? x.b !== false : true, a: lead};
 }
 async function unhook() { // quita este aparato
   const s = await mySub(); let id = s ? await tag(s) : ''; try { id ||= localStorage.getItem('tc-aparato') || ''; localStorage.removeItem('tc-aparato'); } catch (e) {}
   if (pushR && id) await updateDoc(box(pushR), {['s.' + id]: deleteField(), u: serverTimestamp()}).catch(() => {}); if (s) await s.unsubscribe().catch(() => {}); return pushR ? devices(pushR) : 0;
 }
 async function pushOff() { const n = await unhook(); if (!n && pushR) { const d = await getDocFromServer(mine()); if (d.exists() && d.data().m === false) await daily.off(true); await deleteDoc(box(pushR)).catch(() => {}); pushR = ''; } return {here: false, n}; }
-const pushSet = async v => { await setDoc(mine(), {...v, u: serverTimestamp()}, {merge: true}).catch(denied); if (v.a !== undefined) { lead = v.a; known = []; await pushSync(); } };
-function pushSoon() { if (!pushR || leaving) return; clearTimeout(pushT); pushT = setTimeout(() => pushSync().catch(e => console.warn('avisos', e.code || e.message)), 3500); }
+const pushSet = async v => { await setDoc(mine(), {...v, u: serverTimestamp()}, {merge: true}).catch(denied); if (v.a !== undefined) { lead = v.a; known = sent(); await pushSync(); } };
+const pushGo = () => { pushT = 0; return pushSync().catch(e => console.warn('avisos', e.code || e.message)); };
+function pushSoon() { if (!pushR || leaving) return; clearTimeout(pushT); pushT = setTimeout(pushGo, 1500); }
+// Si cierran la app, no se espera: los avisos pendientes salen ya
+function pushNow() { if (pushT) { clearTimeout(pushT); pushGo(); } }
+const sent = () => (known || []).filter(o => String(o.k).startsWith('s:') && o.t <= Date.now()), ahead = l => (l || []).filter(o => o.t > Date.now());
 // Deja en la nube los próximos avisos. El servicio de Textocalendar los envía a su hora
 async function pushSync() {
   if (!pushR || !projects || leaving) return; if (!projects.settled()) return pushSoon();
@@ -170,14 +174,19 @@ async function pushSync() {
   await setDoc(box(pushR), {l: j, n: (l.find(o => o.t > Date.now() - 6e5) || {t: 0}).t, u: serverTimestamp()}, {merge: true}); known = l;
 }
 async function pushStart() {
-  if (!cfg.mailUrl) return; try {
-    const d = await getDocFromServer(mine()); if (!d.exists() || d.data().b === undefined) return; const x = d.data(), g = await getDocFromServer(box(x.r)); if (!g.exists() || !Object.keys(g.data().s || {}).length) return;
+  if (!cfg.mailUrl) return;
+  // Si las enciendo en otro aparato con esta ventana abierta, esta también empieza a programar avisos
+  let liveT = 0; stops.push(onSnapshot(mine(), d => { const x = d.exists() ? d.data() : {}; clearTimeout(liveT); if (leaving || !x.r || x.b === undefined) return; if (pushR === x.r) { if ((x.a ?? 10) !== lead) { lead = x.a ?? 10; known = null; pushSoon(); } return; } liveT = setTimeout(async () => { if (!pushR && await devices(x.r)) { pushR = x.r; lead = x.a ?? 10; known = null; pushSoon(); } }, 4000); }, () => {}));
+  try {
+    const d = await getDocFromServer(mine()); if (d.exists()) wake(); if (!d.exists() || d.data().b === undefined) return; const x = d.data(), g = await getDocFromServer(box(x.r)); if (!g.exists() || !Object.keys(g.data().s || {}).length) return;
     pushR = x.r; lead = x.a ?? 10; pushSoon();
     // El aparato a veces cambia de dirección: se actualiza al abrir
     let id = ''; try { id = localStorage.getItem('tc-aparato') || ''; } catch (e) {} if (!id) return; const s = await mySub(); if (s) engine().catch(() => {}); if (!s || await tag(s) === id && id in g.data().s) return;
     const now = await tag(s); await setDoc(box(x.r), {s: {[now]: card(s)}, u: serverTimestamp()}, {merge: true}); if (now !== id) { await updateDoc(box(x.r), {['s.' + id]: deleteField(), u: serverTimestamp()}); localStorage.setItem('tc-aparato', now); }
   } catch (e) { console.warn('avisos', e.code || e.message); }
 }
+// Al abrir la app, cada pocas horas, comprueba que el envío automático siga vivo; si no, el servicio se enciende solo
+function wake() { let t = 0; try { t = +localStorage.getItem('tc-pulso') || 0; } catch (e) {} if (Date.now() - t < 108e5 || !user.emailVerified) return; askMail('estado').then(() => localStorage.setItem('tc-pulso', Date.now())).catch(() => {}); }
 async function erase(pass) {
   if (user.providerData.some(p => p.providerId === 'google.com')) await reauthenticateWithPopup(user, new GoogleAuthProvider());
   else await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, pass));
@@ -192,7 +201,7 @@ const me = () => user ? {uid: user.uid, name: user.displayName || '', email: use
 async function newPass(old, p) { const no = badPass(p, user.email); if (no) throw new Error(no); await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, old)); await updatePassword(user, p); }
 const refresh = async () => { await user.reload(); await user.getIdToken(true); return user.emailVerified; };
 
-window.TC = {push: cfg.mailUrl ? {get: plain(pushGet), on: plain(pushOn), off: plain(pushOff), set: plain(pushSet), test: plain(() => askMail('prueba'))} : null, save, me, readPhoto, readInk, readPage, thin, warmUp, daily: cfg.mailUrl ? {get: plain(daily.get), on: plain(daily.on), off: plain(daily.off), now: plain(daily.now)} : null, projects: {view: () => projects ? projects.view() : [], todo: () => projects ? projects.todo() : [], mark: (t, s) => projects.mark(t, s), visit: t => projects.visit(t), title: () => projects && projects.title(), home: () => projects && projects.home(), pending: () => projects ? projects.pendingCount() : 0}, out: f => out(f), erase: plain(erase), newPass: plain(newPass), reset: plain(() => sendPasswordResetEmail(auth, user.email)), verify: plain(() => sendEmailVerification(user)), refresh: plain(refresh), named: n => updateProfile(user, {displayName: n}).catch(() => {}), attach(a) { app = a; begin(); }};
+window.TC = {push: cfg.mailUrl ? {get: plain(pushGet), on: plain(pushOn), off: plain(pushOff), set: plain(pushSet), test: plain(() => askMail('prueba')), state: plain(() => askMail('estado')), sync: plain(async () => { await pushSync(); return ahead(known); })} : null, save, me, readPhoto, readInk, readPage, thin, warmUp, daily: cfg.mailUrl ? {get: plain(daily.get), on: plain(daily.on), off: plain(daily.off), now: plain(daily.now)} : null, projects: {view: () => projects ? projects.view() : [], todo: () => projects ? projects.todo() : [], mark: (t, s) => projects.mark(t, s), visit: t => projects.visit(t), title: () => projects && projects.title(), home: () => projects && projects.home(), pending: () => projects ? projects.pendingCount() : 0}, out: f => out(f), erase: plain(erase), newPass: plain(newPass), reset: plain(() => sendPasswordResetEmail(auth, user.email)), verify: plain(() => sendEmailVerification(user)), refresh: plain(refresh), named: n => updateProfile(user, {displayName: n}).catch(() => {}), attach(a) { app = a; begin(); }};
 function begin() {
   if (window.top !== window.self) { screen('wait'); $('l-wait').textContent = 'Abre Textocalendar en su propia pestaña para entrar.'; return; }
   if (!cfg.apiKey) { screen('wait'); $('l-wait').textContent = 'Falta conectar el proyecto de Firebase en config.js.'; return; }
@@ -212,4 +221,4 @@ function begin() {
   });
 }
 addEventListener('online', status); addEventListener('offline', status);
-document.addEventListener('visibilitychange', () => { if (document.hidden && timer) flush(); }); addEventListener('pagehide', () => { if (timer) flush(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) return; if (timer) flush(); pushNow(); }); addEventListener('pagehide', () => { if (timer) flush(); pushNow(); });

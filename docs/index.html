@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#1c4fa0">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="description" content="Agenda, calendario y tareas en español. Escribe como hablas y se organiza sola.">
-<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-180.png?v=2"><meta name="apple-mobile-web-app-title" content="Textocalendar"><meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png?v=3"><link rel="apple-touch-icon" href="icon-180.png?v=3"><meta name="apple-mobile-web-app-title" content="Textocalendar"><meta name="mobile-web-app-capable" content="yes">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito+Sans:wght@400;600;700;800&family=Patrick+Hand&display=swap">
 <style>
 :root{--bg:#fdfefe;--grid:#dcebf6;--mg:#f08a8a;--card:#fff;--fg:#1c2b4a;--soft:#50628a;--line:#bcd3e6;--edge:#1c2b4a;--acc:#1c4fa0;--nav:#1c4fa0;--note:#fff6b8;--notefg:#1c2b4a;--hl:#ffe45c;--bad:#b52a2a;--m:54px;--hand:'Patrick Hand','Comic Sans MS',cursive;color-scheme:light;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
@@ -82,6 +82,11 @@ summary{cursor:pointer;padding:8px 0;min-height:44px;display:flex;align-items:ce
 #view>.stick{position:sticky;bottom:18px;margin-top:auto;z-index:2}
 @media(max-width:760px){#view>.stick{bottom:calc(env(safe-area-inset-bottom,0px) + 82px)}}
 .hi{display:flex;align-items:flex-end;gap:10px;margin-bottom:8px}.hi>svg{flex:none}.say{flex:1;background:var(--card);border:2.2px solid var(--edge);border-radius:18px 18px 18px 3px;padding:10px 14px;font:21px/1.2 var(--hand);margin-bottom:14px;max-width:420px;overflow-wrap:anywhere}mark{background:var(--hl);color:#1c2b4a;padding:0 3px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+.task .t{cursor:pointer}.ti{font-style:normal;margin-right:7px;color:var(--soft)}.ti .ico{width:20px;height:20px}
+#sheet{width:min(480px,calc(100vw - 24px));max-height:calc(100dvh - 40px);overflow:auto;border:2.2px solid var(--edge);border-radius:14px;background:var(--card);color:var(--fg);padding:16px}#sheet::backdrop{background:#0e1a3380}.sh{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:start}.sh h2{margin:4px 0;font:400 25px/1.2 var(--hand);overflow-wrap:anywhere}.big-i{font-size:26px;color:var(--acc);padding-top:2px}
+.dt{display:grid;grid-template-columns:26px 104px minmax(0,1fr);gap:6px;align-items:baseline;padding:6px 0;border-top:1px solid var(--line)}.dt small{color:var(--soft);font-weight:700}.dt b{overflow-wrap:anywhere}.dt>span{color:var(--soft)}#sheet .notes{border-top:1px solid var(--line);padding:9px 0}
+.icf summary{border:2px solid var(--line);border-radius:9px;padding:6px 12px;color:var(--fg);font-size:16px;gap:9px;background:var(--card)}.icf summary::before{order:9;margin-left:auto}.ici{font-size:21px;color:var(--acc)}.ics{display:flex;flex-wrap:wrap;gap:6px;padding:9px 0 2px}.ics button{font-size:20px}.ics button:not(.i){font-size:15px}
+.fest{margin:4px 0;color:var(--bad)}.fl{display:grid;grid-template-columns:128px minmax(0,1fr);gap:10px;padding:6px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}.cal em{font:700 11px/1.25 'Nunito Sans',sans-serif;color:var(--bad);overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}.cal .fe:not(.today){background:color-mix(in srgb,var(--bad) 9%,var(--card))}.cal .fe{color:var(--bad)}.cal .fe i,.cal .fe small{color:var(--fg)}.cal .today.fe i,.cal .today.fe small{color:#1c2b4a}.cal .today em{color:#a02222}.cal i .ico{width:12px;height:12px;vertical-align:-2px}@media(max-width:760px){.cal em{font-size:0;height:0}}
 .track{height:14px;background:var(--line);border-radius:9px;overflow:hidden}.bar{height:100%;background:#ffc64a}
 .cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin-top:8px}
 .cal>b{text-align:center;font-size:14px;color:var(--soft)}.cal>span{visibility:hidden}
