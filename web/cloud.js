@@ -59,8 +59,8 @@ async function forgot() {
 
 /* ---------- guardar y recibir ---------- */
 const pack = () => {
-  const {tasks, pages, secs, contacts, dayStart, dayEnd, noLunch, phone, name, photo, ritmo, curso, paises, noHint} = app.data;
-  return {meta: {settings: JSON.stringify({secs, contacts, dayStart, noLunch: !!noLunch, phone, name, photo, dayEnd, ritmo, curso, paises, noHint})}, tasks: Object.fromEntries(tasks.map(t => [t.id, JSON.stringify(t)])), pages: Object.fromEntries(pages.map(p => [p.id, JSON.stringify(p)]))};
+  const {tasks, pages, secs, contacts, dayStart, dayEnd, noLunch, phone, name, photo, ritmo, curso, paises, noHint, work} = app.data;
+  return {meta: {settings: JSON.stringify({secs, contacts, dayStart, noLunch: !!noLunch, phone, name, photo, dayEnd, ritmo, curso, paises, noHint, work})}, tasks: Object.fromEntries(tasks.map(t => [t.id, JSON.stringify(t)])), pages: Object.fromEntries(pages.map(p => [p.id, JSON.stringify(p)]))};
 };
 // Nunca espera más de 5 segundos. Mientras se escribe a mano (slow) sube cada 8, porque cada trazo ya quedó en el aparato
 let since = 0;
@@ -96,7 +96,7 @@ function listen() {
   const boot = () => {
     if (booted || KINDS.some(k => !first[k])) return; const cached = !first.meta.empty; if (!cached && KINDS.some(k => first[k].metadata.fromCache)) return;
     clearTimeout(slow); for (const k of KINDS) held[k].forEach(s => receive(k, s)); booted = true; screen('app'); app.ready(); status(); if (!shadow.meta.settings) flush();
-    projects = makeProjects({db, me, token: () => user.getIdToken(), mailUrl: cfg.mailUrl || '', app, changed: items => { pushSoon(); if (items) return; clearTimeout(boardT); boardT = setTimeout(syncDaily, 2500); }}); pushStart(); projects.start(); if (code) { history.replaceState(null, '', location.pathname); projects.arrive(code); code = ''; }
+    projects = makeProjects({db, me, token: () => user.getIdToken(), mailUrl: cfg.mailUrl || '', app, changed: items => { pushSoon(); if (items) return; clearTimeout(boardT); boardT = setTimeout(syncDaily, 2500); }}); pushStart(); fresh().then(() => { projects.start(); if (code) { history.replaceState(null, '', location.pathname); projects.arrive(code); code = ''; } });
   };
   for (const k of KINDS) stops.push(onSnapshot(collection(db, 'users', user.uid, k), {includeMetadataChanges: true}, s => { first[k] = s; if (booted) receive(k, s); else { held[k].push(s); boot(); } }, e => { if (leaving) return; clearTimeout(slow); if (booted) app.warn('Se cortó la conexión con tu cuenta. Recarga la página.'); else { $('l-wait').textContent = 'No se pudo abrir tu agenda. Recarga la página.'; console.error(e.code); } }));
 }
@@ -199,9 +199,11 @@ async function erase(pass) {
 const byGoogle = () => user.providerData.some(p => p.providerId === 'google.com');
 const me = () => user ? {uid: user.uid, name: user.displayName || '', email: user.email || '', photo: /^https:\/\/lh3\.googleusercontent\.com\//.test(user.photoURL || '') ? user.photoURL : '', google: byGoogle(), verified: user.emailVerified} : {};
 async function newPass(old, p) { const no = badPass(p, user.email); if (no) throw new Error(no); await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, old)); await updatePassword(user, p); }
+// Si confirmó el correo y solo recargó, el permiso guardado todavía dice que no: se renueva antes de abrir Proyectos
+const fresh = () => user.emailVerified ? Promise.race([user.getIdTokenResult().then(r => r.claims.email_verified ? 0 : user.getIdToken(true)), new Promise(r => setTimeout(r, 4000))]).catch(() => {}) : Promise.resolve();
 const refresh = async () => { await user.reload(); await user.getIdToken(true); return user.emailVerified; };
 
-window.TC = {push: cfg.mailUrl ? {get: plain(pushGet), on: plain(pushOn), off: plain(pushOff), set: plain(pushSet), test: plain(() => askMail('prueba')), state: plain(() => askMail('estado')), sync: plain(async () => { await pushSync(); return ahead(known); })} : null, save, me, readPhoto, readInk, readPage, thin, warmUp, daily: cfg.mailUrl ? {get: plain(daily.get), on: plain(daily.on), off: plain(daily.off), now: plain(daily.now)} : null, projects: {view: () => projects ? projects.view() : [], todo: () => projects ? projects.todo() : [], mark: (t, s) => projects.mark(t, s), visit: t => projects.visit(t), title: () => projects && projects.title(), home: () => projects && projects.home(), pending: () => projects ? projects.pendingCount() : 0}, out: f => out(f), erase: plain(erase), newPass: plain(newPass), reset: plain(() => sendPasswordResetEmail(auth, user.email)), verify: plain(() => sendEmailVerification(user)), refresh: plain(refresh), named: n => updateProfile(user, {displayName: n}).catch(() => {}), attach(a) { app = a; begin(); }};
+window.TC = {push: cfg.mailUrl ? {get: plain(pushGet), on: plain(pushOn), off: plain(pushOff), set: plain(pushSet), test: plain(() => askMail('prueba')), state: plain(() => askMail('estado')), sync: plain(async () => { await pushSync(); return ahead(known); })} : null, save, me, readPhoto, readInk, readPage, thin, warmUp, daily: cfg.mailUrl ? {get: plain(daily.get), on: plain(daily.on), off: plain(daily.off), now: plain(daily.now)} : null, projects: {view: () => projects ? projects.view() : [], todo: () => projects ? projects.todo() : [], mark: (t, s) => projects.mark(t, s), visit: t => projects.visit(t), title: () => projects && projects.title(), look: () => projects && projects.look(), home: () => projects && projects.home(), pending: () => projects ? projects.pendingCount() : 0}, out: f => out(f), erase: plain(erase), newPass: plain(newPass), reset: plain(() => sendPasswordResetEmail(auth, user.email)), verify: plain(() => sendEmailVerification(user)), refresh: plain(refresh), named: n => updateProfile(user, {displayName: n}).catch(() => {}), attach(a) { app = a; begin(); }};
 function begin() {
   if (window.top !== window.self) { screen('wait'); $('l-wait').textContent = 'Abre Textocalendar en su propia pestaña para entrar.'; return; }
   if (!cfg.apiKey) { screen('wait'); $('l-wait').textContent = 'Falta conectar el proyecto de Firebase en config.js.'; return; }
