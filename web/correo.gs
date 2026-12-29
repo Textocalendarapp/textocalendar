@@ -12,6 +12,18 @@ const salida = o => ContentService.createTextOutput(JSON.stringify(o)).setMimeTy
 const limpio = s => String(s || '').replace(/https?:\/\/\S+|www\.\S+/gi, '').replace(/[\r\n<>]+/g, ' ').replace(/\.(?=[a-z]{2})/gi, '. ').replace(/\s+/g, ' ').trim().slice(0, 80);
 const escapa = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';'), html = s => escapa(limpio(s));
 
+// El aspecto de cada quien: un color y una imagen pequeña que viaja dentro del correo. Solo se aceptan PNG o JPG; lo demás se ignora
+function aspecto(m) {
+  const o = {a: '#1c4fa0', img: null, src: SITIO + 'westie.png'}; if (!m || typeof m !== 'object') return o;
+  if (/^#[\da-f]{6}$/i.test(m.a || '')) o.a = m.a; if (m.x === true) o.src = '';
+  const q = /^data:image\/(png|jpeg);base64,([\w+/]+={0,2})$/.exec(typeof m.i === 'string' && m.i.length <= 60000 ? m.i : '');
+  if (q) try { const b = Utilities.base64Decode(q[2]), png = (b[0] & 255) === 137 && b[1] === 80, jpg = (b[0] & 255) === 255 && (b[1] & 255) === 216; if (q[1] === 'png' ? png : jpg) { o.img = Utilities.newBlob(b, 'image/' + q[1], 'logo'); o.src = 'cid:logo'; } } catch (x) {}
+  return o;
+}
+// La mascota de siempre es alta; un logo propio se ajusta sin deformarse
+const imagen = (v, alto) => !v.src ? '' : v.img ? '<img src="cid:logo" alt="" style="max-width:' + (alto > 100 ? 200 : 74) + 'px;max-height:' + alto + 'px;height:auto;width:auto">' : '<img src="' + v.src + '" width="' + Math.round(alto * 110 / 156) + '" height="' + alto + '" alt="">';
+const adjunta = v => v.img ? {inlineImages: {logo: v.img}} : {};
+
 // Google confirma quién es
 function identidad(t) {
   if (typeof t !== 'string' || !t) throw new Error('Pedido incompleto');
@@ -36,10 +48,10 @@ function enviar(d) {
     let cuenta = JSON.parse(P.getProperty('cuenta') || '{}'); if (cuenta.dia !== dia) cuenta = {dia: dia};
     if ((cuenta[quien.localId] || 0) >= POR_PERSONA) throw new Error('Llegaste al límite de hoy');
     if (MailApp.getRemainingDailyQuota() < 1) throw new Error('Se acabaron los correos de hoy');
-    const hace = v('kind') === 'lead' ? 'lideres' : v('role') === 'admin' ? 'administres' : 'colabores en', enlace = SITIO + '?i=' + d.c;
+    const hace = v('kind') === 'lead' ? 'lideres' : v('role') === 'admin' ? 'administres' : 'colabores en', enlace = SITIO + '?i=' + d.c, v1 = aspecto(d.m);
     MailApp.sendEmail({to: v('email'), name: 'Textocalendar', subject: limpio(v('byn')) + ' te invitó a «' + limpio(v('on')) + '»',
       body: limpio(v('byn')) + ' quiere que ' + hace + ' «' + limpio(v('on')) + '», de ' + limpio(v('orgn')) + '.\n\nAceptar invitación: ' + enlace + '\n\nEs solo para ' + v('email') + ' y vence en 7 días. Si no conoces a esta persona, ignora este correo.',
-      htmlBody: '<div style="background:#eef3f8;padding:24px 12px;font-family:Arial,sans-serif;color:#1c2b4a"><div style="max-width:460px;margin:auto;background:#fff;border:2px solid #1c2b4a;border-radius:12px;padding:26px 22px;text-align:center"><img src="' + SITIO + 'westie.png" width="110" height="156" alt=""><h2 style="margin:12px 0">¡Guau! Tienes una invitación</h2><p style="font-size:17px;line-height:1.45"><b>' + html(v('byn')) + '</b> quiere que ' + hace + ' <b>' + html(v('on')) + '</b>, de ' + html(v('orgn')) + '.</p><p style="margin:22px 0"><a href="' + enlace + '" style="background:#1c4fa0;color:#fff;text-decoration:none;font-weight:bold;font-size:17px;padding:14px 26px;border-radius:9px;display:inline-block">Aceptar invitación</a></p><p style="font-size:14px;color:#50628a;line-height:1.4">Es solo para ' + escapa(v('email')) + ' y vence en 7 días. Si no conoces a esta persona, ignora este correo.</p></div></div>'});
+      htmlBody: '<div style="background:#eef3f8;padding:24px 12px;font-family:Arial,sans-serif;color:#1c2b4a"><div style="max-width:460px;margin:auto;background:#fff;border:2px solid #1c2b4a;border-radius:12px;padding:26px 22px;text-align:center">' + imagen(v1, 156) + '<h2 style="margin:12px 0">Tienes una invitación</h2><p style="font-size:17px;line-height:1.45"><b>' + html(v('byn')) + '</b> quiere que ' + hace + ' <b>' + html(v('on')) + '</b>, de ' + html(v('orgn')) + '.</p><p style="margin:22px 0"><a href="' + enlace + '" style="background:' + v1.a + ';color:#fff;text-decoration:none;font-weight:bold;font-size:17px;padding:14px 26px;border-radius:9px;display:inline-block">Aceptar invitación</a></p><p style="font-size:14px;color:#50628a;line-height:1.4">Es solo para ' + escapa(v('email')) + ' y vence en 7 días. Si no conoces a esta persona, ignora este correo.</p></div></div>', ...adjunta(v1)});
     cuenta[quien.localId] = (cuenta[quien.localId] || 0) + 1; P.setProperty('cuenta', JSON.stringify(cuenta)); caja.put(ya, '1', 21600);
   } finally { candado.releaseLock(); }
 }
@@ -60,9 +72,9 @@ function leer(ruta, cuerpo) {
   const r = UrlFetchApp.fetch(BASE + ruta, {method: cuerpo ? 'post' : 'get', headers: {Authorization: 'Bearer ' + lector().t}, muteHttpExceptions: true, ...(cuerpo ? {contentType: 'application/json', payload: JSON.stringify(cuerpo)} : {})});
   if (r.getResponseCode() !== 200) throw new Error('No pude leer las tareas (' + r.getResponseCode() + ')'); return JSON.parse(r.getContentText());
 }
-const persona = d => { const f = d.fields; return {id: d.name.split('/').pop(), h: +f.h.integerValue, z: f.z.stringValue, e: f.e.stringValue, m: !f.m || f.m.booleanValue !== false, b: !!(f.b && f.b.booleanValue), a: f.a ? +f.a.integerValue : 10, p: Object.entries(((f.p || {}).mapValue || {}).fields || {}).map(([k, v]) => { const g = (v.mapValue || {}).fields || {}, s = q => (g[q] || {}).stringValue || ''; return {k: k, de: [s('o'), s('c'), s('n')].filter(Boolean).join(' › ')}; })}; };
+const persona = d => { const f = d.fields; return {id: d.name.split('/').pop(), h: +f.h.integerValue, z: f.z.stringValue, e: f.e.stringValue, m: !f.m || f.m.booleanValue !== false, b: !!(f.b && f.b.booleanValue), a: f.a ? +f.a.integerValue : 10, v: (m => m ? {a: (m.a || {}).stringValue, i: (m.i || {}).stringValue, x: (m.x || {}).booleanValue === true} : null)(((((f.p || {}).mapValue || {}).fields || {})['~'] || {mapValue: {}}).mapValue.fields), p: Object.entries(((f.p || {}).mapValue || {}).fields || {}).filter(([k]) => k !== '~').map(([k, v]) => { const g = (v.mapValue || {}).fields || {}, s = q => (g[q] || {}).stringValue || ''; return {k: k, de: [s('o'), s('c'), s('n')].filter(Boolean).join(' › ')}; })}; };
 const CABEZA = /^Inicio: (\d{4}-\d\d-\d\d)?(?: ?(\d\d:\d\d))? \| Fin: (\d{4}-\d\d-\d\d)?(?: ?(\d\d:\d\d))?(?:\n|$)/;
-// Las tareas de proyecto que tiene asignadas, cada una con su organización, comité o área y proyecto
+// Las tareas de sus organizaciones que tiene asignadas, cada una con su organización, comité o área y proyecto
 function deProyectos(p) {
   const l = [];
   for (const q of p.p.slice(0, 80)) {
@@ -93,18 +105,18 @@ function separa(l, hoy) {
 const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'], DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
 const corta = d => +d.slice(8) + ' ' + MESES[+d.slice(5, 7) - 1], cuantas = (n, a, b) => n + ' ' + (n === 1 ? a : b);
 function agenda(p, dia) {
-  const todas = tareas(p.id).map(t => ({...t, k: 't:' + t.id})).concat(deProyectos(p).map(t => ({...t, k: 'p:' + t.id}))), {hoy, tarde} = separa(todas, dia), titulo = DIAS[new Date(dia + 'T12:00:00Z').getUTCDay()] + ' ' + corta(dia), T = 25;
+  const todas = tareas(p.id).map(t => ({...t, k: 't:' + t.id})).concat(deProyectos(p).map(t => ({...t, k: 'p:' + t.id}))), {hoy, tarde} = separa(todas, dia), titulo = DIAS[new Date(dia + 'T12:00:00Z').getUTCDay()] + ' ' + corta(dia), T = 25, v1 = aspecto(p.v);
   const fila = (a, t) => '<tr><td width="76" style="width:76px;padding:7px 10px 7px 0;white-space:nowrap;vertical-align:top;color:#50628a;font-size:15px">' + a + '</td><td style="padding:7px 0;font-size:16px;line-height:1.35">' + (t.alta ? '<b>' + escapa(t.n) + '</b> <span style="color:#b52a2a;font-size:13px">prioridad alta</span>' : escapa(t.n)) + (t.de ? '<br><span style="color:#50628a;font-size:13px">' + escapa(t.de) + '</span>' : '') + '</td></tr>';
   const lista = (l, f) => '<table role="presentation" style="width:100%;border-collapse:collapse">' + l.slice(0, T).map(f).join('') + '</table>' + (l.length > T ? '<p style="font-size:14px;color:#50628a">Y ' + (l.length - T) + ' más en la app.</p>' : '');
   const asunto = hoy.length || tarde.length ? [hoy.length && cuantas(hoy.length, 'tarea para hoy', 'tareas para hoy'), tarde.length && cuantas(tarde.length, 'atrasada', 'atrasadas')].filter(Boolean).join(' y ') : 'Hoy no tienes nada pendiente';
-  return {todas: todas, vacia: !hoy.length && !tarde.length, cuenta: asunto, primeras: hoy.concat(tarde).slice(0, 4).map(t => (t.h ? t.h + ' ' : '') + t.n).join('\n'), asunto: asunto + ' · ' + titulo,
+  return {img: adjunta(v1), todas: todas, vacia: !hoy.length && !tarde.length, cuenta: asunto, primeras: hoy.concat(tarde).slice(0, 4).map(t => (t.h ? t.h + ' ' : '') + t.n).join('\n'), asunto: asunto + ' · ' + titulo,
     texto: [hoy.length ? 'HOY\n' + hoy.slice(0, T).map(t => '- ' + (t.h ? t.h + ' ' : '') + t.n + (t.de ? ' [' + t.de + ']' : '')).join('\n') : 'Hoy no tienes tareas.', tarde.length && 'ATRASADAS\n' + tarde.slice(0, T).map(t => '- ' + t.n + ' (' + corta(t.d) + ')' + (t.de ? ' [' + t.de + ']' : '')).join('\n'), 'Abrir Textocalendar: ' + SITIO, 'Para cambiar la hora o apagarlo: Perfil, Correo diario.'].filter(Boolean).join('\n\n'),
-    html: '<div style="background:#eef3f8;padding:24px 12px;font-family:Arial,sans-serif;color:#1c2b4a"><div style="max-width:500px;margin:auto;background:#fff;border:2px solid #1c2b4a;border-radius:12px;padding:22px"><table role="presentation"><tr><td><img src="' + SITIO + 'westie.png" width="52" height="74" alt=""></td><td style="padding-left:14px"><b style="font-size:20px">¡Guau! Esta es tu agenda</b><br><span style="color:#50628a">' + titulo + '</span></td></tr></table>'
+    html: '<div style="background:#eef3f8;padding:24px 12px;font-family:Arial,sans-serif;color:#1c2b4a"><div style="max-width:500px;margin:auto;background:#fff;border:2px solid #1c2b4a;border-radius:12px;padding:22px"><table role="presentation"><tr>' + (v1.src ? '<td style="padding-right:14px">' + imagen(v1, 74) + '</td>' : '') + '<td><b style="font-size:20px">Esta es tu agenda</b><br><span style="color:#50628a">' + titulo + '</span></td></tr></table>'
       + '<h3 style="margin:20px 0 4px">Hoy' + (hoy.length ? ' (' + hoy.length + ')' : '') + '</h3>' + (hoy.length ? lista(hoy, t => fila(t.h || 'Sin hora', t)) : '<p>No tienes tareas para hoy.</p>')
       + (tarde.length ? '<h3 style="margin:20px 0 4px;color:#b52a2a">Atrasadas (' + tarde.length + ')</h3>' + lista(tarde, t => fila(corta(t.d), t)) : '')
-      + '<p style="margin:22px 0 8px;text-align:center"><a href="' + SITIO + '" style="background:#1c4fa0;color:#fff;text-decoration:none;font-weight:bold;font-size:17px;padding:13px 24px;border-radius:9px;display:inline-block">Abrir Textocalendar</a></p><p style="font-size:13px;color:#50628a;text-align:center">Para cambiar la hora o apagarlo: Perfil › Correo diario.</p></div></div>'};
+      + '<p style="margin:22px 0 8px;text-align:center"><a href="' + SITIO + '" style="background:' + v1.a + ';color:#fff;text-decoration:none;font-weight:bold;font-size:17px;padding:13px 24px;border-radius:9px;display:inline-block">Abrir Textocalendar</a></p><p style="font-size:13px;color:#50628a;text-align:center">Para cambiar la hora o apagarlo: Perfil › Correo diario.</p></div></div>'};
 }
-const manda = (p, a) => MailApp.sendEmail({to: p.e, name: 'Textocalendar', subject: a.asunto, body: a.texto, htmlBody: a.html});
+const manda = (p, a) => MailApp.sendEmail({to: p.e, name: 'Textocalendar', subject: a.asunto, body: a.texto, htmlBody: a.html, ...a.img});
 const fecha = (z, f) => Utilities.formatDate(new Date(), z, f);
 
 // Se ejecuta sola cada 15 minutos: envía a quien ya le llegó su hora y todavía no recibió el de hoy
@@ -217,7 +229,7 @@ function resumen(p, a) {
 }
 function prueba(id) {
   const caja = CacheService.getScriptCache(), k = 'n-' + id, n = +(caja.get(k) || 0); if (n >= 6) throw new Error('Ya pediste varias. Espera unas horas.'); caja.put(k, String(n + 1), 21600);
-  let d; try { d = leer(casa(id)); } catch (e) { throw new Error('Enciende primero las notificaciones'); } const f = ficha(d), c = reparte(f, {a: '¡Guau! Las notificaciones funcionan', b: 'Así te avisaré antes de cada tarea con hora.', k: 'prueba'}); if (f.menos) anota(f, {s: {mapValue: {fields: f.crudo}}}); return {c: c};
+  let d; try { d = leer(casa(id)); } catch (e) { throw new Error('Enciende primero las notificaciones'); } const f = ficha(d), c = reparte(f, {a: 'Las notificaciones funcionan', b: 'Así te avisaré antes de cada tarea con hora.', k: 'prueba'}); if (f.menos) anota(f, {s: {mapValue: {fields: f.crudo}}}); return {c: c};
 }
 
 // ---------- Que el envío automático no se quede dormido ----------
@@ -240,5 +252,5 @@ function estado() {
 function instalar() {
   programa(); lector(); claves(); revisar();
   try { avisar(); } catch (e) { throw new Error(/\(403\)/.test(e.message) ? 'Primero publica los permisos nuevos en Firebase y luego ejecuta instalar otra vez.' : e.message); }
-  MailApp.sendEmail({to: Session.getEffectiveUser().getEmail(), name: 'Textocalendar', subject: 'Textocalendar: correo y notificaciones listos', body: '¡Guau! El correo diario y las notificaciones quedaron programados. Hoy quedan ' + MailApp.getRemainingDailyQuota() + ' correos.'});
+  MailApp.sendEmail({to: Session.getEffectiveUser().getEmail(), name: 'Textocalendar', subject: 'Textocalendar: correo y notificaciones listos', body: 'El correo diario y las notificaciones quedaron programados. Hoy quedan ' + MailApp.getRemainingDailyQuota() + ' correos.'});
 }

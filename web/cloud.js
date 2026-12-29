@@ -59,8 +59,8 @@ async function forgot() {
 
 /* ---------- guardar y recibir ---------- */
 const pack = () => {
-  const {tasks, pages, secs, contacts, dayStart, dayEnd, noLunch, phone, name, photo, ritmo, curso, paises, noHint, work} = app.data;
-  return {meta: {settings: JSON.stringify({secs, contacts, dayStart, noLunch: !!noLunch, phone, name, photo, dayEnd, ritmo, curso, paises, noHint, work})}, tasks: Object.fromEntries(tasks.map(t => [t.id, JSON.stringify(t)])), pages: Object.fromEntries(pages.map(p => [p.id, JSON.stringify(p)]))};
+  const {tasks, pages, secs, contacts, dayStart, dayEnd, noLunch, phone, name, photo, ritmo, curso, paises, noHint, work, look, start, vista, vistaP} = app.data;
+  return {meta: {settings: JSON.stringify({secs, contacts, dayStart, noLunch: !!noLunch, phone, name, photo, dayEnd, ritmo, curso, paises, noHint, work, look, start, vista, vistaP})}, tasks: Object.fromEntries(tasks.map(t => [t.id, JSON.stringify(t)])), pages: Object.fromEntries(pages.map(p => [p.id, JSON.stringify(p)]))};
 };
 // Nunca espera más de 5 segundos. Mientras se escribe a mano (slow) sube cada 8, porque cada trazo ya quedó en el aparato
 let since = 0;
@@ -115,16 +115,20 @@ async function askMail(q) {
 }
 const daily = {
   get: async () => { let d; try { d = await getDocFromServer(mine()); } catch (e) { if (e.code === 'permission-denied') return {on: false, h: 7}; throw e; } return d.exists() ? {on: d.data().m !== false, h: d.data().h} : {on: false, h: 7}; },
-  on: async h => { const {r} = await askMail('lector'), base = {r, h, z: Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Bogota', e: user.email.toLowerCase(), u: serverTimestamp()}; try { const p = projects.boards(); await projects.lend(r, Object.keys(p)); const old = await getDocFromServer(mine()); await setDoc(mine(), {...base, p, ...(old.exists() && 'm' in old.data() ? {m: true} : {})}, {merge: true}); } catch (e) { if (e.code !== 'permission-denied') throw e; await setDoc(mine(), base); } },
-  off: async all => { const d = await getDocFromServer(mine()); if (all !== true && d.exists() && 'm' in d.data() && await devices(d.data().r)) return setDoc(mine(), {m: false, u: serverTimestamp()}, {merge: true}); if (d.exists() && projects) await projects.unlend(d.data().r, Object.keys(d.data().p || {})); await deleteDoc(mine()); }, now: () => askMail('ahora')
+  on: async h => { const {r} = await askMail('lector'), base = {r, h, z: Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Bogota', e: user.email.toLowerCase(), u: serverTimestamp()}; try { const p = projects.boards(); await projects.lend(r, Object.keys(p)); const old = await getDocFromServer(mine()); await setDoc(mine(), {...base, p: await withLook(p), ...(old.exists() && 'm' in old.data() ? {m: true} : {})}, {merge: true}); } catch (e) { if (e.code !== 'permission-denied') throw e; await setDoc(mine(), base); } },
+  off: async all => { const d = await getDocFromServer(mine()); if (all !== true && d.exists() && 'm' in d.data() && await devices(d.data().r)) return setDoc(mine(), {m: false, u: serverTimestamp()}, {merge: true}); if (d.exists() && projects) await projects.unlend(d.data().r, boardsIn(d.data().p)); await deleteDoc(mine()); }, now: () => askMail('ahora')
 };
+// Mi logo o mascota y mi color, para que el correo diario salga igual que mi app. Va en p con una clave que no puede ser de un proyecto
+let badgeK = '', badgeV = null;
+async function withLook(p) { const l = app.data.look, k = JSON.stringify(l || ''); if (k !== badgeK) { badgeV = await app.badge(l); badgeK = k; } const q = Object.fromEntries(Object.entries(p).slice(0, 79)); return badgeV ? {...q, '~': badgeV} : q; }
+const boardsIn = p => Object.keys(p || {}).filter(k => k !== '~');
 // Si entro o salgo de un proyecto, o cambia de nombre, el correo diario se entera
 let boardT = 0;
 async function syncDaily() {
   if (!cfg.mailUrl || leaving || !projects || !projects.settled()) return;
   try {
-    const d = await getDocFromServer(mine()); if (!d.exists()) return; const x = d.data(), p = projects.boards(), flat = o => JSON.stringify(Object.keys(o).sort().map(k => [k, o[k].o, o[k].c, o[k].n]));
-    if (x.p && flat(p) === flat(x.p)) return; await projects.lend(x.r, Object.keys(p).filter(k => !x.p || !x.p[k])); await setDoc(mine(), {p, u: serverTimestamp()}, {mergeFields: ['p', 'u']});
+    const d = await getDocFromServer(mine()); if (!d.exists()) return; const x = d.data(), p = projects.boards(), q = await withLook(p), flat = o => JSON.stringify(Object.keys(o).sort().map(k => [k, o[k].o, o[k].c, o[k].n, o[k].a, o[k].i, o[k].x]));
+    if (x.p && flat(q) === flat(x.p)) return; await projects.lend(x.r, Object.keys(p).filter(k => !x.p || !x.p[k])); await setDoc(mine(), {p: q, u: serverTimestamp()}, {mergeFields: ['p', 'u']});
   } catch (e) { console.warn('correo diario', e.code || e.message); }
 }
 // ---------- notificaciones en el teléfono ----------
@@ -203,7 +207,7 @@ async function newPass(old, p) { const no = badPass(p, user.email); if (no) thro
 const fresh = () => user.emailVerified ? Promise.race([user.getIdTokenResult().then(r => r.claims.email_verified ? 0 : user.getIdToken(true)), new Promise(r => setTimeout(r, 4000))]).catch(() => {}) : Promise.resolve();
 const refresh = async () => { await user.reload(); await user.getIdToken(true); return user.emailVerified; };
 
-window.TC = {push: cfg.mailUrl ? {get: plain(pushGet), on: plain(pushOn), off: plain(pushOff), set: plain(pushSet), test: plain(() => askMail('prueba')), state: plain(() => askMail('estado')), sync: plain(async () => { await pushSync(); return ahead(known); })} : null, save, me, readPhoto, readInk, readPage, thin, warmUp, daily: cfg.mailUrl ? {get: plain(daily.get), on: plain(daily.on), off: plain(daily.off), now: plain(daily.now)} : null, projects: {view: () => projects ? projects.view() : [], todo: () => projects ? projects.todo() : [], mark: (t, s) => projects.mark(t, s), visit: t => projects.visit(t), title: () => projects && projects.title(), look: () => projects && projects.look(), home: () => projects && projects.home(), pending: () => projects ? projects.pendingCount() : 0}, out: f => out(f), erase: plain(erase), newPass: plain(newPass), reset: plain(() => sendPasswordResetEmail(auth, user.email)), verify: plain(() => sendEmailVerification(user)), refresh: plain(refresh), named: n => updateProfile(user, {displayName: n}).catch(() => {}), attach(a) { app = a; begin(); }};
+window.TC = {branded: () => { clearTimeout(boardT); boardT = setTimeout(syncDaily, 1500); }, push: cfg.mailUrl ? {get: plain(pushGet), on: plain(pushOn), off: plain(pushOff), set: plain(pushSet), test: plain(() => askMail('prueba')), state: plain(() => askMail('estado')), sync: plain(async () => { await pushSync(); return ahead(known); })} : null, save, me, readPhoto, readInk, readPage, thin, warmUp, daily: cfg.mailUrl ? {get: plain(daily.get), on: plain(daily.on), off: plain(daily.off), now: plain(daily.now)} : null, projects: {view: () => projects ? projects.view() : [], todo: all => projects ? projects.todo(all) : [], any: () => !!projects && projects.any(), looks: () => projects ? projects.looks() : [], change: (t, x) => projects.change(t, x), times: t => projects.times(t), setTimes: (t, x) => projects.setTimes(t, x), editing: () => !!projects && projects.editing(), mark: (t, s) => projects.mark(t, s), visit: t => projects.visit(t), title: () => projects && projects.title(), look: () => projects && projects.look(), home: () => projects && projects.home(), pending: () => projects ? projects.pendingCount() : 0}, out: f => out(f), erase: plain(erase), newPass: plain(newPass), reset: plain(() => sendPasswordResetEmail(auth, user.email)), verify: plain(() => sendEmailVerification(user)), refresh: plain(refresh), named: n => updateProfile(user, {displayName: n}).catch(() => {}), attach(a) { app = a; begin(); }};
 function begin() {
   if (window.top !== window.self) { screen('wait'); $('l-wait').textContent = 'Abre Textocalendar en su propia pestaña para entrar.'; return; }
   if (!cfg.apiKey) { screen('wait'); $('l-wait').textContent = 'Falta conectar el proyecto de Firebase en config.js.'; return; }
