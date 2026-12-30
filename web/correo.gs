@@ -74,6 +74,8 @@ function leer(ruta, cuerpo) {
 }
 const persona = d => { const f = d.fields; return {id: d.name.split('/').pop(), h: +f.h.integerValue, z: f.z.stringValue, e: f.e.stringValue, m: !f.m || f.m.booleanValue !== false, b: !!(f.b && f.b.booleanValue), a: f.a ? +f.a.integerValue : 10, v: (m => m ? {a: (m.a || {}).stringValue, i: (m.i || {}).stringValue, x: (m.x || {}).booleanValue === true} : null)(((((f.p || {}).mapValue || {}).fields || {})['~'] || {mapValue: {}}).mapValue.fields), p: Object.entries(((f.p || {}).mapValue || {}).fields || {}).filter(([k]) => k !== '~').map(([k, v]) => { const g = (v.mapValue || {}).fields || {}, s = q => (g[q] || {}).stringValue || ''; return {k: k, de: [s('o'), s('c'), s('n')].filter(Boolean).join(' › ')}; })}; };
 const CABEZA = /^Inicio: (\d{4}-\d\d-\d\d)?(?: ?(\d\d:\d\d))? \| Fin: (\d{4}-\d\d-\d\d)?(?: ?(\d\d:\d\d))?(?:\n|$)/;
+// Ya hizo su parte y espera a otra persona: su renglón va en las notas de la tarea
+const espera = (n, id) => { for (const l of String(n || '').split('\n')) { const m = /^Espera: (\S+) (\d{4}-\d\d-\d\d) (\d{4}-\d\d-\d\d|-)(?: (.*))?$/.exec(l); if (m && m[1] === id) return {q: m[4] || '', d: m[2], r: m[3] === '-' ? '' : m[3]}; } };
 // Las tareas de sus organizaciones que tiene asignadas, cada una con su organización, comité o área y proyecto
 function deProyectos(p) {
   const l = [];
@@ -84,7 +86,7 @@ function deProyectos(p) {
     r = pide('w', 'EQUAL').concat(pide('ws', 'ARRAY_CONTAINS')); const vistas = {};
     for (const x of r) {
       if (!x.document || vistas[x.document.name]) continue; vistas[x.document.name] = 1; const f = x.document.fields; if (f.ws && !(f.ws.arrayValue.values || []).some(v => v.stringValue === p.id)) continue; const d = f.d.stringValue || '', s = +f.s.integerValue, m = CABEZA.exec(f.n.stringValue || ''), si = m && (m[3] || '') === d; if (s === 3) continue;
-      const ini = si && m[1] || d, h = si && m[2], fin = si && m[4]; l.push({id: x.document.name.split('/').pop(), pri: ['Alta', 'Media', 'Baja'][f.pr ? +f.pr.integerValue : 1], title: f.t.stringValue, start: ini, end: d, rem: h ? ini + 'T' + h : fin ? d + 'T' + fin : '', status: s === 1 ? 'En proceso' : 'Inicio', de: q.de});
+      const ini = si && m[1] || d, h = si && m[2], fin = si && m[4]; l.push({id: x.document.name.split('/').pop(), pri: ['Alta', 'Media', 'Baja'][f.pr ? +f.pr.integerValue : 1], title: f.t.stringValue, start: ini, end: d, rem: h ? ini + 'T' + h : fin ? d + 'T' + fin : '', status: s === 1 ? 'En proceso' : 'Inicio', de: q.de, esp: espera(f.n.stringValue, p.id)});
     }
   }
   return l;
@@ -97,23 +99,25 @@ function tareas(id) {
 // Lo mismo que muestra «Hoy» en la app: lo de hoy, lo que está en proceso y lo atrasado
 function separa(l, hoy) {
   const s = v => String(v || ''), vence = t => s(t.end) || s(t.start) || s(t.rem).slice(0, 10), toca = t => s(t.rem).startsWith(hoy) || (t.start ? t.start <= hoy && (t.end || t.start) >= hoy : t.end === hoy);
-  const abiertas = l.filter(t => t.status !== 'Finalizado'), de = abiertas.filter(t => toca(t) || t.status === 'En proceso'), pri = t => ['Alta', 'Media', 'Baja'].indexOf(t.pri || 'Media');
+  const vivas = l.filter(t => t.status !== 'Finalizado'), abiertas = vivas.filter(t => !t.esp), de = abiertas.filter(t => toca(t) || t.status === 'En proceso'), pri = t => ['Alta', 'Media', 'Baja'].indexOf(t.pri || 'Media');
   const hora = t => s(t.rem).startsWith(hoy) ? s(t.rem).slice(11, 16) : '';
   return {hoy: de.map(t => ({n: s(t.title), de: s(t.de), h: hora(t), alta: t.pri === 'Alta', p: pri(t)})).sort((a, b) => a.p - b.p || (a.h || '99').localeCompare(b.h || '99')),
-    tarde: abiertas.filter(t => vence(t) && vence(t) < hoy && !de.includes(t)).map(t => ({n: s(t.title), de: s(t.de), d: vence(t), alta: t.pri === 'Alta'})).sort((a, b) => a.d.localeCompare(b.d))};
+    tarde: abiertas.filter(t => vence(t) && vence(t) < hoy && !de.includes(t)).map(t => ({n: s(t.title), de: s(t.de), d: vence(t), alta: t.pri === 'Alta'})).sort((a, b) => a.d.localeCompare(b.d)),
+    quietas: vivas.filter(t => t.esp).map(t => ({n: s(t.title), de: s(t.de), q: s(t.esp.q).slice(0, 40), toca: !!t.esp.r && t.esp.r <= hoy})).sort((a, b) => b.toca - a.toca)};
 }
 const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'], DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
 const corta = d => +d.slice(8) + ' ' + MESES[+d.slice(5, 7) - 1], cuantas = (n, a, b) => n + ' ' + (n === 1 ? a : b);
 function agenda(p, dia) {
-  const todas = tareas(p.id).map(t => ({...t, k: 't:' + t.id})).concat(deProyectos(p).map(t => ({...t, k: 'p:' + t.id}))), {hoy, tarde} = separa(todas, dia), titulo = DIAS[new Date(dia + 'T12:00:00Z').getUTCDay()] + ' ' + corta(dia), T = 25, v1 = aspecto(p.v);
+  const todas = tareas(p.id).map(t => ({...t, k: 't:' + t.id})).concat(deProyectos(p).map(t => ({...t, k: 'p:' + t.id}))), {hoy, tarde, quietas} = separa(todas, dia), tocan = quietas.filter(t => t.toca).length, titulo = DIAS[new Date(dia + 'T12:00:00Z').getUTCDay()] + ' ' + corta(dia), T = 25, v1 = aspecto(p.v);
   const fila = (a, t) => '<tr><td width="76" style="width:76px;padding:7px 10px 7px 0;white-space:nowrap;vertical-align:top;color:#50628a;font-size:15px">' + a + '</td><td style="padding:7px 0;font-size:16px;line-height:1.35">' + (t.alta ? '<b>' + escapa(t.n) + '</b> <span style="color:#b52a2a;font-size:13px">prioridad alta</span>' : escapa(t.n)) + (t.de ? '<br><span style="color:#50628a;font-size:13px">' + escapa(t.de) + '</span>' : '') + '</td></tr>';
   const lista = (l, f) => '<table role="presentation" style="width:100%;border-collapse:collapse">' + l.slice(0, T).map(f).join('') + '</table>' + (l.length > T ? '<p style="font-size:14px;color:#50628a">Y ' + (l.length - T) + ' más en la app.</p>' : '');
-  const asunto = hoy.length || tarde.length ? [hoy.length && cuantas(hoy.length, 'tarea para hoy', 'tareas para hoy'), tarde.length && cuantas(tarde.length, 'atrasada', 'atrasadas')].filter(Boolean).join(' y ') : 'Hoy no tienes nada pendiente';
-  return {img: adjunta(v1), todas: todas, vacia: !hoy.length && !tarde.length, cuenta: asunto, primeras: hoy.concat(tarde).slice(0, 4).map(t => (t.h ? t.h + ' ' : '') + t.n).join('\n'), asunto: asunto + ' · ' + titulo,
-    texto: [hoy.length ? 'HOY\n' + hoy.slice(0, T).map(t => '- ' + (t.h ? t.h + ' ' : '') + t.n + (t.de ? ' [' + t.de + ']' : '')).join('\n') : 'Hoy no tienes tareas.', tarde.length && 'ATRASADAS\n' + tarde.slice(0, T).map(t => '- ' + t.n + ' (' + corta(t.d) + ')' + (t.de ? ' [' + t.de + ']' : '')).join('\n'), 'Abrir Textocalendar: ' + SITIO, 'Para cambiar la hora o apagarlo: Perfil, Correo diario.'].filter(Boolean).join('\n\n'),
+  const asunto = hoy.length || tarde.length ? [hoy.length && cuantas(hoy.length, 'tarea para hoy', 'tareas para hoy'), tarde.length && cuantas(tarde.length, 'atrasada', 'atrasadas')].filter(Boolean).join(' y ') : tocan ? cuantas(tocan, 'tarea en espera por preguntar', 'tareas en espera por preguntar') : 'Hoy no tienes nada pendiente';
+  return {img: adjunta(v1), todas: todas, vacia: !hoy.length && !tarde.length && !tocan, cuenta: asunto, primeras: hoy.concat(tarde, quietas.filter(t => t.toca)).slice(0, 4).map(t => (t.h ? t.h + ' ' : '') + t.n).join('\n'), asunto: asunto + ' · ' + titulo,
+    texto: [hoy.length ? 'HOY\n' + hoy.slice(0, T).map(t => '- ' + (t.h ? t.h + ' ' : '') + t.n + (t.de ? ' [' + t.de + ']' : '')).join('\n') : 'Hoy no tienes tareas.', tarde.length && 'ATRASADAS\n' + tarde.slice(0, T).map(t => '- ' + t.n + ' (' + corta(t.d) + ')' + (t.de ? ' [' + t.de + ']' : '')).join('\n'), quietas.length && 'EN ESPERA DE OTROS\n' + quietas.slice(0, T).map(t => '- ' + t.n + (t.q ? ' (' + t.q + ')' : '') + (t.toca ? ' · pregúntale' : '')).join('\n'), 'Abrir Textocalendar: ' + SITIO, 'Para cambiar la hora o apagarlo: Perfil, Correo diario.'].filter(Boolean).join('\n\n'),
     html: '<div style="background:#eef3f8;padding:24px 12px;font-family:Arial,sans-serif;color:#1c2b4a"><div style="max-width:500px;margin:auto;background:#fff;border:2px solid #1c2b4a;border-radius:12px;padding:22px"><table role="presentation"><tr>' + (v1.src ? '<td style="padding-right:14px">' + imagen(v1, 74) + '</td>' : '') + '<td><b style="font-size:20px">Esta es tu agenda</b><br><span style="color:#50628a">' + titulo + '</span></td></tr></table>'
       + '<h3 style="margin:20px 0 4px">Hoy' + (hoy.length ? ' (' + hoy.length + ')' : '') + '</h3>' + (hoy.length ? lista(hoy, t => fila(t.h || 'Sin hora', t)) : '<p>No tienes tareas para hoy.</p>')
       + (tarde.length ? '<h3 style="margin:20px 0 4px;color:#b52a2a">Atrasadas (' + tarde.length + ')</h3>' + lista(tarde, t => fila(corta(t.d), t)) : '')
+      + (quietas.length ? '<div style="background:#e9ebee;border-radius:8px;padding:2px 12px 8px;margin-top:20px"><h3 style="margin:12px 0 4px;color:#5b6575">En espera de otros (' + quietas.length + ')</h3>' + lista(quietas, t => fila(t.toca ? '<b style="color:#b52a2a">Pregunta</b>' : 'En espera', {...t, n: t.n + (t.q ? ' · ' + t.q : '')})) + '</div>' : '')
       + '<p style="margin:22px 0 8px;text-align:center"><a href="' + SITIO + '" style="background:' + v1.a + ';color:#fff;text-decoration:none;font-weight:bold;font-size:17px;padding:13px 24px;border-radius:9px;display:inline-block">Abrir Textocalendar</a></p><p style="font-size:13px;color:#50628a;text-align:center">Para cambiar la hora o apagarlo: Perfil › Correo diario.</p></div></div>'};
 }
 const manda = (p, a) => MailApp.sendEmail({to: p.e, name: 'Textocalendar', subject: a.asunto, body: a.texto, htmlBody: a.html, ...a.img});
@@ -224,7 +228,7 @@ function avisa() {
 // Buenos días en el teléfono. De paso suma las tareas de hoy con hora que su app no alcanzó a programar, como las que le asignó otra persona
 function resumen(p, a) {
   let d; try { d = leer(casa(p.id)); } catch (e) { return; } const f = ficha(d); reparte(f, {a: 'Buenos días: ' + a.cuenta.charAt(0).toLowerCase() + a.cuenta.slice(1), b: a.primeras, k: 'dia'});
-  const hoy = fecha(p.z, 'yyyy-MM-dd'), ahora = Date.now(), nuevas = a.todas.filter(t => t.status !== 'Finalizado' && String(t.rem || '').startsWith(hoy) && !f.l.some(o => o.k === t.k)).map(t => ({k: t.k, t: +Utilities.parseDate(t.rem.slice(0, 16), p.z, "yyyy-MM-dd'T'HH:mm") - p.a * 6e4, a: String(t.title).slice(0, 110), b: 'A las ' + t.rem.slice(11) + (t.de ? ' · ' + t.de : '')})).filter(o => o.t > ahora).slice(0, 30);
+  const hoy = fecha(p.z, 'yyyy-MM-dd'), ahora = Date.now(), nuevas = a.todas.filter(t => t.status !== 'Finalizado' && !t.esp && String(t.rem || '').startsWith(hoy) && !f.l.some(o => o.k === t.k)).map(t => ({k: t.k, t: +Utilities.parseDate(t.rem.slice(0, 16), p.z, "yyyy-MM-dd'T'HH:mm") - p.a * 6e4, a: String(t.title).slice(0, 110), b: 'A las ' + t.rem.slice(11) + (t.de ? ' · ' + t.de : '')})).filter(o => o.t > ahora).slice(0, 30);
   if (!nuevas.length && !f.menos) return; const l = f.l.concat(nuevas); anota(f, {l: {stringValue: JSON.stringify(l)}, n: {integerValue: String(l.map(o => +o.t).filter(t => t > ahora).sort((x, y) => x - y)[0] || 0)}, ...(f.menos ? {s: {mapValue: {fields: f.crudo}}} : {})});
 }
 function prueba(id) {
